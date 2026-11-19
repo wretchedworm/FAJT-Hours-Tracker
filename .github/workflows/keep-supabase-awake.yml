@@ -6,7 +6,7 @@ name: Keep Supabase awake
 
 on:
   schedule:
-    - cron: "0 0 * * 1" # every Monday at 00:00 UTC
+    - cron: "0 0 */3 * *" # every 3 days at 00:00 UTC
   workflow_dispatch: {}
 
 jobs:
@@ -23,5 +23,12 @@ jobs:
             echo "Could not read Supabase url/anonKey from config.js" >&2
             exit 1
           fi
-          status=$(curl -sS -o /dev/null -w "%{http_code}" "$url/rest/v1/" -H "apikey: $key")
+          status=$(curl -sS -o /dev/null -w "%{http_code}" "$url/rest/v1/rpc/fajt_load?room_id=keep-awake-ping-1" -H "apikey: $key") || {
+            echo "curl failed to reach Supabase" >&2
+            exit 1
+          }
           echo "Supabase REST endpoint responded with HTTP $status"
+          case "$status" in
+            2??) ;;
+            *) echo "Expected a 2xx response, got HTTP $status" >&2; exit 1 ;;
+          esac
