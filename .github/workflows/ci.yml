@@ -1,0 +1,44 @@
+name: CI — Tests & Security Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Syntax check all JavaScript modules
+        run: |
+          for file in app.js calculations.js operations.js store.js sync.js config.js worker/*.js; do
+            node --check "$file"
+          done
+
+      - name: Run unit, sync, and real-SQLite Worker security tests
+        run: npm test
+
+      - name: Run Modern Web Guidance legacy-scan
+        run: |
+          npx -y modern-web-guidance@latest legacy-scan . --json > legacy-scan.json
+          node -e '
+            const fs = require("node:fs");
+            const report = JSON.parse(fs.readFileSync("legacy-scan.json", "utf8"));
+            if (report.totalFindings !== 0) {
+              console.error("modern-web-guidance legacy-scan found issues:", JSON.stringify(report, null, 2));
+              process.exit(1);
+            }
+            console.log(`modern-web-guidance legacy-scan clean (${report.scannedFileCount} files, 0 findings).`);
+          '

@@ -32,23 +32,25 @@ This app began as a personal single-user tool and is being upgraded in phases so
 ### Phase 1 — Trust & Data Ownership ✅ Complete
 - **Local-first by default:** Removed the forced sync-password prompt on first launch so nothing leaves your device without explicit opt-in.
 - **CSV export & portable JSON backup/restore:** Formula-injection-safe CSV exports (`Export this cycle` / `Export all hours`), portable JSON backups that strip internal sync metadata and credentials, strict schema/math validation on import, and non-destructive **Merge** by default (or explicit **Replace**).
-- **In-app privacy transparency:** Added **Settings → Privacy and data → How your data is stored** explaining local storage, backups, live sync status, and deletion in plain English.
+- **In-app privacy transparency:** Added **Settings → Data, backup and privacy → How your data is stored** and a public [`/privacy.html`](privacy.html) policy explaining local storage, backups, live sync status, and deletion in plain English.
 - **Sync & storage integrity:** Fixed overlapping sync write races with a serialized reconcile mutex, upgraded offline conflict merging to per-cycle timestamps for `cycleSettings` and `openingBalances`, and added best-effort `navigator.storage.persist()`.
 
-### Phase 2 — Private Multi-User Cloud Sync (Cloudflare + Google Sign-In) ✅ Implemented (Ready to Deploy)
+### Phase 2 — Private Multi-User Cloud Sync (Cloudflare + Google Sign-In) ✅ Complete & Live
 - **Real user accounts via Sign in with Google:** Standard OAuth 2.0 Authorization Code + PKCE (`S256`) + single-use D1 `state` tokens (blocks Login CSRF and replay attacks) — zero stored passwords, built-in Google account recovery, and zero user collisions.
 - **Cloudflare Workers Static Assets + D1 backend (same-origin):**
   - `__Host-` `HttpOnly; Secure; SameSite=Lax` 90-day sliding session cookies stored as SHA-256 hashes in D1 so iPhone Safari PWAs stay signed in without third-party cookie issues.
   - Normalized SQLite schema (`users`, `sessions`, `oauth_states`, `work_entries`, `cycle_configs`) with `ON DELETE CASCADE` and strict `WHERE user_id = ?` isolation on every endpoint.
   - Pre-auth `Sec-Fetch-Site` Fetch Metadata check, `Origin` + `X-FAJT-Client: 1` CSRF guard, payload size & entry-count caps, strict field validation, and full security headers (`CSP`, `HSTS`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `COOP`, `CORP`, `Clear-Site-Data: "cookies"` on sign-out).
   - **Automatic 7-day Time Travel database backups** and **zero 7-day idle auto-pausing**.
-- **Smooth migration & full erasure:** Built-in **Import from old passcode sync** tool for existing users, plus a typed-confirmation **Delete cloud account** control that erases all D1 rows immediately while keeping local hours on device.
+- **Self-service account erasure:** Typed-confirmation **Delete cloud account** control under **Settings → Clear or delete data** erases all D1 rows immediately while keeping local hours on device.
 - **Real-SQLite security test suite:** `worker.test.js` runs against real SQLite (`node:sqlite` + `worker/schema.sql`) verifying 401 gating, Login CSRF/replay rejection, cross-user isolation, server-side multi-device merge, CSRF/Fetch Metadata/validation, and logout session revocation.
 
-### Phase 3 — Hardening & Long-Term Reliability 📋 Planned
-- **CI security pipeline & rate limiting:** GitHub Actions CI running `npm test` on every PR plus Cloudflare Rate Limiting / Turnstile rules on auth and sync endpoints.
-- **Optional zero-knowledge encryption:** Evaluate opt-in client-side `AES-GCM` encryption with a user-held recovery key for teachers who want end-to-end encrypted cloud storage.
-- **Reliability monitoring:** Privacy-respecting health checks (never logging work hours or personal data).
+### Phase 3 — Hardening & Long-Term Reliability ✅ Complete
+- **Automated CI security & quality gate:** `.github/workflows/ci.yml` runs syntax checks, the full `npm test` suite (hours math + sync merge + real-SQLite Worker security & isolation tests), and `modern-web-guidance legacy-scan` on every push and pull request to `main`.
+- **Per-IP sliding-window rate limiting (`worker/rate-limit.js`):** Protects `/auth/*` (20 req / 10 min), `/api/sync` & `/api/state` (60 req / 5 min), and `/api/account` (5 req / 10 min) with `429 Too Many Requests` + `Retry-After`, verified in `worker.test.js`.
+- **Automatic session & OAuth state cleanup:** Prunes expired `sessions` and `oauth_states` rows on auth/logout and via the Worker `scheduled()` handler so D1 stays lean.
+- **Privacy-safe health endpoint (`GET /api/health`):** Checks D1 reachability and auth configuration without touching user tables or logging PII.
+- **Note on zero-knowledge encryption (intentionally deferred):** Synced rows are encrypted in transit (HTTPS) and at rest by Cloudflare and strictly isolated per user (`WHERE user_id = ?`), without requiring teachers to manage separate unrecoverable encryption keys.
 
 ---
 
@@ -56,7 +58,7 @@ This app began as a personal single-user tool and is being upgraded in phases so
 
 Your device is always the source of truth. Records are written to `localStorage` first so the app works fully offline and opens immediately.
 
-- **If you haven't signed in (default):** All data stays strictly in your browser. Use **Settings → Data and backup** to export CSVs or download/restore JSON backups.
+- **If you haven't signed in (default):** All data stays strictly in your browser. Use **Settings → Data, backup and privacy** to export CSVs or download/restore JSON backups.
 - **If signed in with Google (Cloudflare deployment):** Changes sync automatically to your private rows in Cloudflare D1 and merge per day and per pay cycle so offline edits on separate days or cycles both survive. Only if you edit *the same day* on two devices does the later edit win.
 
 ## Self-hosting on Cloudflare (recommended, $0/month)

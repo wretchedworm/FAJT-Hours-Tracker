@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { handleRequest } from "./worker/index.js";
+import { cleanupExpiredRecords } from "./worker/auth.js";
+import { createRateLimiter, RATE_LIMITS } from "./worker/rate-limit.js";
 
 const SCHEMA_SQL = readFileSync(new URL("./worker/schema.sql", import.meta.url), "utf8");
 const ORIGIN = "https://fajt.example";
@@ -338,4 +340,95 @@ test("logout revokes D1 session immediately and responses include strict securit
     headers: { Cookie: alice.cookie },
   }), env);
   assert.equal(afterRes.status, 401);
+});
+
+test("rate limiter blocks abusive bursts with 429 + Retry-After, isolates IPs, and resets after window", async () => {
+  const db = makeD1();
+  const env = makeEnv(db);
+  const limiter = createRateLimiter();
+  const baseNow = 1_765_000_000_000;
+
+  // Exhaust auth bucket for IP 203.0.113.10
+  for (let i = 0; i < RATE_LIMITS.auth.limit; i++) {
+    const res = await handleRequest(
+      new Request(`${ORIGIN}/auth/google`, { headers: { "CF-Connecting-IP": "203.0.113.10" } }),
+      env,
+      { now: baseNow + i * 100, rateLimiter: limiter }
+    );
+    assert.equal(res.status, 302);
+  }
+
+  // Next request from same IP is rate-limited with 429 + Retry-After
+  const blocked = await handleRequest(
+    new Request(`${ORIGIN}/auth/google`, { headers: { "CF-Connecting-IP": "203.0.113.10" } }),
+    env,
+    { now: baseNow + 5000, rateLimiter: limiter }
+  );
+  assert.equal(blocked.status, 429);
+  assert.ok(Number(blocked.headers.get("Retry-After")) >= 1);
+  assert.equal(blocked.headers.get("Cache-Control"), "no-store");
+
+  // A different IP is unaffected
+  const otherIp = await handleRequest(
+    new Request(`${ORIGIN}/auth/google`, { headers: { "CF-Connecting-IP": "198.51.100.42" } }),
+    env,
+    { now: baseNow + 5000, rateLimiter: limiter }
+  );
+  assert.equal(otherIp.status, 302);
+
+  // Original IP succeeds again once the sliding window passes
+  const recovered = await handleRequest(
+    new Request(`${ORIGIN}/auth/google`, { headers: { "CF-Connecting-IP": "203.0.113.10" } }),
+    env,
+    { now: baseNow + RATE_LIMITS.auth.windowMs + 5000, rateLimiter: limiter }
+  );
+  assert.equal(recovered.status, 302);
+});
+
+test("GET /api/health returns 200 with zero PII when D1 is reachable and 503 when DB is unavailable", async () => {
+  const db = makeD1();
+  const env = makeEnv(db);
+
+  const okRes = await handleRequest(new Request(`${ORIGIN}/api/health`), env);
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.headers.get("Cache-Control"), "no-store");
+  assert.equal(okRes.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.deepEqual(await okRes.json(), { ok: true, database: "ok", authConfigured: true });
+
+  const brokenRes = await handleRequest(new Request(`${ORIGIN}/api/health`), { ...env, DB: null });
+  assert.equal(brokenRes.status, 503);
+  assert.deepEqual(await brokenRes.json(), { ok: false, database: "unconfigured" });
+});
+
+test("cleanupExpiredRecords prunes expired sessions and oauth_states while preserving active sessions", async () => {
+  const db = makeD1();
+  const env = makeEnv(db);
+  const now = 1_765_000_000_000;
+
+  db.raw.prepare(
+    "INSERT INTO users (id, google_sub, email, display_name, name_updated_at, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)"
+  ).run("u1", "sub-1", "alice@example.com", "Alice", now, now);
+
+  db.raw.prepare(
+    "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)"
+  ).run("expired-sess", "u1", now - 20_000, now - 1000, now - 5000);
+
+  db.raw.prepare(
+    "INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)"
+  ).run("active-sess", "u1", now, now + 60_000, now);
+
+  db.raw.prepare(
+    "INSERT INTO oauth_states (state_hash, code_verifier, expires_at) VALUES (?, ?, ?)"
+  ).run("expired-state", "v1", now - 500);
+
+  db.raw.prepare(
+    "INSERT INTO oauth_states (state_hash, code_verifier, expires_at) VALUES (?, ?, ?)"
+  ).run("active-state", "v2", now + 60_000);
+
+  await cleanupExpiredRecords(env, now);
+
+  const sessions = db.raw.prepare("SELECT token_hash FROM sessions").all();
+  const states = db.raw.prepare("SELECT state_hash FROM oauth_states").all();
+  assert.deepEqual(sessions.map((r) => r.token_hash), ["active-sess"]);
+  assert.deepEqual(states.map((r) => r.state_hash), ["active-state"]);
 });
