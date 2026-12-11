@@ -1,0 +1,14 @@
+name = "fajt-hours"
+main = "worker/index.js"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "."
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fajt-hours-db"
+# Replace with the database_id printed by `npx wrangler d1 create fajt-hours-db`
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"

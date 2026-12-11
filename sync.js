@@ -1,30 +1,27 @@
 /**
- * FAJT Hours — cross-device sync.
+ * FAJT Hours — cross-device sync (Cloudflare D1 + Google Sign-In primary,
+ * legacy Supabase passcode room fallback + 1-click legacy migration).
  *
- * How it works, in short:
- *   1. You type a passcode. The passcode is hashed into a long random-looking
- *      room ID. The passcode itself never leaves the device.
- *   2. Your whole state blob is stored in one Supabase row under that room ID.
- *   3. Every device that knows the passcode lands on the same row.
+ * Offline-first: this device (store.js) is always the source of truth.
+ *   - On Cloudflare Workers (same-origin /api/me detected): uses HttpOnly
+ *     session cookies from Google Sign-In and server-side per-day/per-cycle
+ *     merge via POST /api/sync.
+ *   - On static hosts without /api/me (e.g. GitHub Pages): stays local-first,
+ *     with optional legacy Supabase passcode sync when config.js is set.
  *
- * Offline-first: this device (store.js) is always the source of truth. The
- * cloud is a mirror that is pushed to and pulled from when the network
- * allows. If you are offline the app works exactly as it does now, and syncs
- * when you come back. Merged results go back to the store via replace().
- *
- * Conflicts: merged per-day and per-pay-cycle, not last-writer-wins on the
- * whole blob. Two devices editing different days or different pay cycles while
- * offline both keep their edits. Reconciles are serialized so concurrent
- * triggers never race each other.
+ * Reconciles are strictly serialized so overlapping triggers never race.
  */
 (() => {
   const META_KEY = "fajt-sync-meta-v1";
-  const POLL_MS = 20000;
+  const LEGACY_POLL_MS = 20000;
+  const CLOUDFLARE_POLL_MS = 60000;
 
   const cfg = globalThis.FAJT_CONFIG || {};
-  const configured = Boolean(cfg.url && cfg.anonKey);
+  const legacyConfigured = Boolean(cfg.url && cfg.anonKey);
 
-  let roomId = null;
+  let mode = legacyConfigured ? "supabase" : "none"; // "cloudflare" | "supabase" | "none"
+  let cloudUser = null;      // { email, displayName } when signed in via Cloudflare
+  let roomId = null;         // legacy Supabase room ID
   let status = "local";      // local | offline | syncing | synced | error
   let statusDetail = "";
   let pollTimer = null;
@@ -48,7 +45,7 @@
     listeners.forEach((fn) => { try { fn(next, detail); } catch { /* ignore */ } });
   }
 
-  /** Passcode -> room ID. SHA-256 where available, weaker fallback otherwise. */
+  /** Legacy passcode -> room ID. SHA-256 where available, weaker fallback otherwise. */
   async function deriveRoomId(passcode) {
     const input = `fajt-hours::${passcode.trim().toLowerCase()}`;
     if (globalThis.crypto?.subtle) {
@@ -56,7 +53,6 @@
       const digest = await crypto.subtle.digest("SHA-256", bytes);
       return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
     }
-    // Fallback for insecure contexts (e.g. opening index.html via file://).
     let h1 = 0x811c9dc5, h2 = 0x01000193;
     for (let i = 0; i < input.length; i++) {
       h1 = Math.imul(h1 ^ input.charCodeAt(i), 16777619) >>> 0;
@@ -107,12 +103,8 @@
       }
 
       const winner = candidates.reduce((a, b) => (b.ts > a.ts ? b : a));
-      if (winner.kind === "delete") {
-        deleted[key] = winner.ts;
-      } else {
-        merged[key] = winner.value;
-        stamps[key] = winner.ts;
-      }
+      if (winner.kind === "delete") deleted[key] = winner.ts;
+      else { merged[key] = winner.value; stamps[key] = winner.ts; }
     }
 
     return { merged, stamps, deleted };
@@ -152,12 +144,8 @@
         continue;
       }
       const winner = candidates.reduce((a, b) => (b.ts > a.ts ? b : a));
-      if (winner.kind === "delete") {
-        deletedEntries[date] = winner.ts;
-      } else {
-        entries.push(winner.entry);
-        entryStamps[date] = winner.ts;
-      }
+      if (winner.kind === "delete") deletedEntries[date] = winner.ts;
+      else { entries.push(winner.entry); entryStamps[date] = winner.ts; }
     }
 
     entries.sort((a, b) => String(a.date).localeCompare(String(b.date)));
@@ -194,26 +182,24 @@
       cycleSettings: mergedCycles.merged,
       cycleSettingsStamps: mergedCycles.stamps,
       deletedCycleSettings: mergedCycles.deleted,
-      // Fall back to whichever side has a non-empty name so a fresh device
-      // never blanks out an existing name.
       name: primaryName || local.name || remote.name || "",
       nameUpdatedAt: Math.max(localNameTs, remoteNameTs),
       settingsUpdatedAt: Math.max(localSettingsTs, remoteSettingsTs),
     };
   }
 
-  /* ------------------------------------------------------------- transport */
+  /* --------------------------------------------------- legacy transport */
 
-  const headers = () => ({
+  const legacyHeaders = () => ({
     apikey: cfg.anonKey,
     Authorization: `Bearer ${cfg.anonKey}`,
     "Content-Type": "application/json",
   });
 
-  async function rpc(fn, body) {
+  async function legacyRpc(fn, body) {
     const response = await fetch(`${cfg.url}/rest/v1/rpc/${fn}`, {
       method: "POST",
-      headers: headers(),
+      headers: legacyHeaders(),
       body: JSON.stringify(body),
     });
     if (!response.ok) {
@@ -227,43 +213,87 @@
     return raw ? JSON.parse(raw) : null;
   }
 
-  async function fetchRemote() {
-    return rpc("fajt_load", { room_id: roomId });
+  /* ------------------------------------------------ cloudflare transport */
+
+  async function probeCloudflare() {
+    if (globalThis.location?.protocol === "file:") return null;
+    if (!navigator.onLine) return null;
+    try {
+      const response = await fetch("/api/me", {
+        method: "GET",
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) return null;
+      const contentType = response.headers?.get?.("content-type") || "";
+      if (contentType && !contentType.includes("application/json")) return null;
+      const data = await response.json();
+      if (data?.provider !== "cloudflare") return null;
+      return data;
+    } catch {
+      return null;
+    }
   }
 
-  async function writeRemote(state) {
-    await rpc("fajt_save", { room_id: roomId, payload: state });
+  async function syncCloudflare(localState) {
+    const response = await fetch("/api/sync", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-FAJT-Client": "1",
+      },
+      body: JSON.stringify({ state: localState }),
+    });
+    if (response.status === 401) {
+      cloudUser = null;
+      clearInterval(pollTimer);
+      throw new Error("Session expired. Sign in again in Settings.");
+    }
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new Error(data?.error || `Sync failed (${response.status})`);
+    }
+    const data = await response.json();
+    return data.state;
   }
 
   /* -------------------------------------------------------------- the loop */
 
   const store = () => globalThis.FAJTStore;
+  const isConnected = () =>
+    mode === "cloudflare" ? Boolean(cloudUser) : Boolean(mode === "supabase" && roomId && legacyConfigured);
 
   async function runReconcileOnce({ silent = false } = {}) {
-    if (!roomId || !configured) return;
+    if (!isConnected()) return;
     if (!navigator.onLine) { setStatus("offline"); return; }
     if (!silent) setStatus("syncing");
     try {
-      const remote = await fetchRemote();
       const local = store().get();
+      if (mode === "cloudflare") {
+        const merged = await syncCloudflare(local);
+        if (JSON.stringify(merged) !== JSON.stringify(local)) {
+          store().replace(merged);
+        }
+        setStatus("synced");
+        return;
+      }
+
+      const remote = await legacyRpc("fajt_load", { room_id: roomId });
       const merged = mergeStates(local, remote);
       const changedLocally = JSON.stringify(merged) !== JSON.stringify(local);
       const changedRemotely = JSON.stringify(merged) !== JSON.stringify(remote);
 
       if (changedLocally) store().replace(merged);
-      if (changedRemotely) await writeRemote(merged);
+      if (changedRemotely) await legacyRpc("fajt_save", { room_id: roomId, payload: merged });
       setStatus("synced");
     } catch (error) {
       setStatus("error", error.message);
     }
   }
 
-  /**
-   * Pull remote, merge, save locally, push back if we had anything new.
-   * Serialized so overlapping triggers never race each other.
-   */
   function reconcile({ silent = false } = {}) {
-    if (!roomId || !configured) return Promise.resolve();
+    if (!isConnected()) return Promise.resolve();
     if (activeReconcile) {
       queuedReconcile = true;
       queuedSilent = queuedSilent && silent;
@@ -273,7 +303,7 @@
     activeReconcile = (async () => {
       try {
         await runReconcileOnce({ silent });
-        while (queuedReconcile && roomId && configured) {
+        while (queuedReconcile && isConnected()) {
           const nextSilent = queuedSilent;
           queuedReconcile = false;
           queuedSilent = true;
@@ -289,57 +319,137 @@
     return activeReconcile;
   }
 
-  /** Called by the store after every local save. Debounced push. */
   function pushSoon() {
-    if (!roomId || !configured) return;
+    if (!isConnected()) return;
     clearTimeout(pushTimer);
     pushTimer = setTimeout(() => reconcile({ silent: true }), 600);
   }
 
-  function startPolling() {
+  function startPolling(ms) {
     clearInterval(pollTimer);
     pollTimer = setInterval(() => {
       if (document.visibilityState === "visible") reconcile({ silent: true });
-    }, POLL_MS);
+    }, ms);
   }
 
   /* ----------------------------------------------------------------- public */
 
   const api = {
-    configured,
+    get mode() { return mode; },
+    get user() { return cloudUser; },
+    get legacyConfigured() { return legacyConfigured; },
+    get configured() { return mode === "cloudflare" || legacyConfigured; },
     get status() { return status; },
     get statusDetail() { return statusDetail; },
-    get connected() { return Boolean(roomId && configured); },
+    get connected() { return isConnected(); },
 
     onStatus(fn) { listeners.push(fn); fn(status, statusDetail); },
 
-    /** Fire-and-forget push after a local save (the store calls this). */
     notifyLocalChange() { pushSoon(); },
 
-    /** Restore a previously entered passcode, if any. */
+    /** Detect Cloudflare backend or restore legacy passcode session. */
     async restore() {
-      if (!configured) { setStatus("local"); return false; }
+      const cf = await probeCloudflare();
+      if (cf) {
+        mode = "cloudflare";
+        if (cf.authenticated && cf.user) {
+          cloudUser = cf.user;
+          startPolling(CLOUDFLARE_POLL_MS);
+          await reconcile();
+          return true;
+        }
+        cloudUser = null;
+        setStatus("local");
+        return false;
+      }
+
+      if (!legacyConfigured) { mode = "none"; setStatus("local"); return false; }
+      mode = "supabase";
       const meta = readJSON(META_KEY, null);
       if (!meta?.roomId) { setStatus("local"); return false; }
       roomId = meta.roomId;
-      startPolling();
+      startPolling(LEGACY_POLL_MS);
       await reconcile();
       return true;
     },
 
-    /** Join (or create) the shared record for this passcode. */
-    async connect(passcode) {
-      if (!configured) throw new Error("Supabase is not configured yet — see config.js");
+    /** Redirect to Cloudflare Worker Google OAuth start. */
+    startGoogleSignIn() {
+      if (globalThis.location) globalThis.location.assign("/auth/google");
+    },
+
+    /** Sign out of Cloudflare session (local hours stay on this device). */
+    async signOut() {
+      if (mode !== "cloudflare") { api.disconnect(); return; }
+      try {
+        await fetch("/auth/logout", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "X-FAJT-Client": "1" },
+        });
+      } catch { /* clear client state even if offline */ }
+      cloudUser = null;
+      clearInterval(pollTimer);
+      clearTimeout(pushTimer);
+      setStatus("local");
+    },
+
+    /** Permanently erase Cloudflare account & cloud records (local hours stay on this device). */
+    async deleteCloudAccount() {
+      if (mode !== "cloudflare" || !cloudUser) throw new Error("Not signed in.");
+      const response = await fetch("/api/account", {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-FAJT-Client": "1",
+        },
+        body: JSON.stringify({ confirm: "DELETE" }),
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.error || "Could not delete cloud account.");
+      }
+      cloudUser = null;
+      clearInterval(pollTimer);
+      clearTimeout(pushTimer);
+      setStatus("local");
+    },
+
+    /** One-time import from a legacy Supabase passcode room into this device & Cloudflare account. */
+    async importLegacyPasscode(passcode) {
+      if (!legacyConfigured) throw new Error("Legacy sync is not configured.");
       if (!passcode || passcode.trim().length < 4) throw new Error("Use at least 4 characters.");
+      const legacyId = await deriveRoomId(passcode);
+      const remote = await legacyRpc("fajt_load", { room_id: legacyId });
+      if (!remote || typeof remote !== "object") {
+        throw new Error("No records found for that passcode.");
+      }
+      const local = store().get();
+      const beforeDates = new Set((local.entries || []).map((e) => e.date));
+      const merged = mergeStates(local, remote);
+      const importedEntries = (merged.entries || []).filter((e) => !beforeDates.has(e.date)).length;
+      store().update(merged);
+      if (mode === "cloudflare" && cloudUser) {
+        await reconcile();
+      }
+      return { importedEntries, totalEntries: (merged.entries || []).length };
+    },
+
+    /** Legacy passcode connect (used only when Cloudflare backend is not active). */
+    async connect(passcode) {
+      if (!legacyConfigured) throw new Error("Supabase is not configured yet — see config.js");
+      if (!passcode || passcode.trim().length < 4) throw new Error("Use at least 4 characters.");
+      mode = "supabase";
       roomId = await deriveRoomId(passcode);
       writeJSON(META_KEY, { roomId, joinedAt: Date.now() });
-      startPolling();
+      startPolling(LEGACY_POLL_MS);
       await reconcile();
       if (status === "error") throw new Error(statusDetail || "Could not reach the server.");
       return true;
     },
 
-    /** Forget the passcode on this device. Cloud data is untouched. */
+    /** Forget legacy passcode on this device. Cloud data is untouched. */
     disconnect() {
       roomId = null;
       localStorage.removeItem(META_KEY);
@@ -348,7 +458,6 @@
       setStatus("local");
     },
 
-    /** Manual "sync now". */
     refresh() { return reconcile(); },
   };
 

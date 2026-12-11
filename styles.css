@@ -976,6 +976,45 @@ dialog.modal[open]::backdrop {
   line-height: 1.45;
 }
 
+.google-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 50px;
+  margin-top: 8px;
+  padding: 12px 18px;
+  border: 1.5px solid var(--line);
+  border-radius: 16px;
+  color: var(--text);
+  background: var(--surface);
+  font-size: var(--text-body);
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 120ms var(--ease-out), border-color 150ms ease, background-color 150ms ease;
+}
+.google-button:active { transform: scale(0.97); }
+.google-button svg { flex-shrink: 0; }
+
+.account-card {
+  margin: 8px 0 6px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.account-card strong {
+  display: block;
+  font-size: var(--text-body);
+  overflow-wrap: anywhere;
+}
+.account-card small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
 /* ======================================================================
    SYNC PILL
    ====================================================================== */
@@ -1125,6 +1164,7 @@ dialog.modal[open]::backdrop {
   .calendar-day:not(:disabled):hover { background: var(--surface-2); }
   .calendar-day.worked:not(:disabled):hover { filter: brightness(1.08); background: var(--mint-dark); }
   .theme-swatch:hover { border-color: var(--accent); }
+  .google-button:hover { background: var(--surface-2); border-color: var(--accent); }
 }
 
 /* ======================================================================
@@ -1136,6 +1176,7 @@ dialog.modal[open]::backdrop {
   .icon-button,
   .chip-action,
   .button,
+  .google-button,
   .calendar-day,
   .text-button,
   .entry-row,
@@ -1148,6 +1189,7 @@ dialog.modal[open]::backdrop {
   .icon-button:active,
   .chip-action:active,
   .button:active,
+  .google-button:active,
   .calendar-day:active,
   .text-button:active,
   .entry-row:active,
