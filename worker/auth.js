@@ -223,6 +223,15 @@ export async function handleGoogleCallback(request, env, { fetchImpl = fetch, no
   return applySecurityHeaders(new Response(null, { status: 302, headers }), { isApi: true, isHttps });
 }
 
+/** Remove expired OAuth states and sessions so D1 stays lean. */
+export async function cleanupExpiredRecords(env, now = Date.now()) {
+  if (!env?.DB) return;
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM oauth_states WHERE expires_at <= ?").bind(now),
+    env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now),
+  ]);
+}
+
 /** POST /auth/logout — revoke the current session row and clear cookie. */
 export async function handleLogout(request, env, now = Date.now()) {
   const isHttps = isSecureRequest(request);
@@ -232,7 +241,11 @@ export async function handleLogout(request, env, now = Date.now()) {
 
   const user = await getSessionUser(request, env, now);
   if (user) {
-    await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(user.tokenHash).run();
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(user.tokenHash),
+      env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now),
+      env.DB.prepare("DELETE FROM oauth_states WHERE expires_at <= ?").bind(now),
+    ]);
   }
 
   const names = cookieNames(request);
