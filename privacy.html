@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#163f3b" />
+    <title>Privacy Policy — FAJT Hours Tracking</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23163f3b'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%2357c08c' stroke-width='4.5'/%3E%3Cpath d='M32 21v12l8 5' fill='none' stroke='%23ffffff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <script>
+      (function () {
+        var COLORS = {
+          seiheki: "#163f3b", nando: "#173a2b", koke: "#233820",
+          seiji: "#2f5651", fukamidori: "#101a15", original: "#102a27"
+        };
+        var id;
+        try { id = localStorage.getItem("fajt-theme-v1"); } catch (e) {}
+        if (!id || (id !== "system" && !COLORS[id])) id = "system";
+        document.documentElement.setAttribute("data-theme", id);
+        var scheme = id === "system" ? "light dark" : id === "fukamidori" ? "dark" : "light";
+        var schemeMeta = document.querySelector('meta[name="color-scheme"]');
+        if (schemeMeta) schemeMeta.setAttribute("content", scheme);
+        var darkOS = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var themeColor = id === "system" ? (darkOS ? COLORS.fukamidori : COLORS.seiheki) : COLORS[id];
+        var themeMeta = document.querySelector('meta[name="theme-color"]');
+        if (themeMeta) themeMeta.setAttribute("content", themeColor);
+      })();
+    </script>
+    <link rel="stylesheet" href="styles.css?v=9" />
+    <style>
+      .policy-nav {
+        margin-bottom: 18px;
+      }
+      .policy-back {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 44px;
+        padding: 8px 14px;
+        border-radius: 12px;
+        color: var(--mint-dark);
+        text-decoration: none;
+        font-weight: 700;
+        font-size: var(--text-body);
+      }
+      .policy-back:hover {
+        background: var(--accent-soft);
+      }
+      .policy-card {
+        padding: 24px;
+        border-radius: 24px;
+        background: var(--surface);
+        box-shadow: var(--card-shadow);
+      }
+      .policy-card h1 {
+        font-size: clamp(1.45rem, 4.5vw, 1.85rem);
+        letter-spacing: -0.025em;
+        margin-bottom: 6px;
+      }
+      .policy-updated {
+        color: var(--muted);
+        font-size: var(--text-sm);
+        margin-bottom: 20px;
+      }
+      .policy-section {
+        padding-top: 18px;
+        margin-top: 18px;
+        border-top: 1px solid var(--line);
+      }
+      .policy-section h2 {
+        font-size: var(--text-h2);
+        margin-bottom: 8px;
+      }
+      .policy-section p,
+      .policy-section li {
+        color: var(--muted);
+        font-size: var(--text-body);
+        line-height: 1.6;
+      }
+      .policy-section p + p {
+        margin-top: 10px;
+      }
+      .policy-section ul {
+        margin: 8px 0 0 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="app-shell">
+      <nav class="policy-nav" aria-label="Back to app">
+        <a class="policy-back" href="/">← Back to FAJT Hours Tracking</a>
+      </nav>
+
+      <article class="policy-card">
+        <h1>Privacy Policy</h1>
+        <p class="policy-updated">FAJT Hours Tracking · Last updated December 2026</p>
+
+        <p>
+          FAJT Hours Tracking is a work-hours tracker for MOE FAJT teachers. It is built local-first:
+          you can use the entire app offline on your own device without creating an account or sending
+          any data over the network.
+        </p>
+
+        <section class="policy-section">
+          <h2>1. Data stored on your device</h2>
+          <p>
+            Your work entries (dates, clock-in/clock-out times, target hours), pay-cycle settings
+            (regular non-working days, opening balances), theme preference, and optional display name
+            are stored in your browser's local storage so the app works offline and opens immediately.
+          </p>
+        </section>
+
+        <section class="policy-section">
+          <h2>2. Optional Sign in with Google &amp; cloud sync</h2>
+          <p>
+            Cloud sync is strictly opt-in. If you choose <strong>Sign in with Google</strong> in
+            Settings, we request only your basic OpenID Connect identity scopes (<code>openid</code>,
+            <code>email</code>, and <code>profile</code>) to identify your private account. We do not
+            request access to Gmail, Google Drive, Google Calendar, or Contacts.
+          </p>
+          <ul>
+            <li><strong>Account data stored:</strong> Your Google account identifier (<code>sub</code>), email address, and display name.</li>
+            <li><strong>Synced records stored:</strong> Your work entries, regular non-working days, and pay-cycle opening balances, stored in a private Cloudflare D1 database scoped strictly to your account.</li>
+            <li><strong>Session cookie:</strong> A single <code>HttpOnly; Secure; SameSite=Lax</code> session cookie is used solely to keep you signed in across devices. We do not use advertising cookies, analytics trackers, or third-party scripts.</li>
+          </ul>
+        </section>
+
+        <section class="policy-section">
+          <h2>3. How your data is used and shared</h2>
+          <p>
+            Your data is used solely to calculate and sync your own work hours across your devices.
+            We never sell, rent, advertise against, or share your personal information or work hours
+            with third parties.
+          </p>
+        </section>
+
+        <section class="policy-section">
+          <h2>4. Exporting and deleting your data</h2>
+          <ul>
+            <li><strong>Export anytime:</strong> Download a CSV spreadsheet or a full portable JSON backup from <strong>Settings → Data and backup</strong>.</li>
+            <li><strong>Sign out:</strong> Use <strong>Settings → Device sync → Sign out on this device</strong> to revoke your active session cookie while keeping your local records.</li>
+            <li><strong>Delete cloud account:</strong> Use <strong>Settings → Device sync → Delete cloud account and data</strong> to permanently erase your cloud account, active sessions, and all synced work entries and cycle settings from Cloudflare D1 immediately.</li>
+            <li><strong>Delete local data:</strong> Use <strong>Settings → Reset data</strong> to clear records stored in your browser.</li>
+          </ul>
+        </section>
+
+        <section class="policy-section">
+          <h2>5. Contact</h2>
+          <p>
+            For questions about this privacy policy or your data, please open an issue on the
+            <a href="https://github.com/wretchedworm/FAJT-Hours-Tracker">FAJT Hours Tracking GitHub repository</a>
+            or contact the app maintainer via the developer email shown on the Google sign-in screen.
+          </p>
+        </section>
+      </article>
+    </main>
+  </body>
+</html>
