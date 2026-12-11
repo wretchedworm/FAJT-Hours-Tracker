@@ -1,0 +1,17 @@
+---
+description: Mandatory 5-step frontend design, modern web, and QA pipeline for FAJT Hours Tracking
+alwaysApply: true
+---
+
+Follow the standing instructions in `AGENTS.md` for every UI, copy, layout, styling, or frontend change in this repository:
+
+1. **Structure & plain wording**: Anthropic `frontend-design` (`anthropics/skills` `skills/frontend-design/SKILL.md`).
+2. **Visual craft & layout discipline**: Google `gemini-frontend-design` (`google-gemini/demolab` `skills/gemini-frontend-design/SKILL.md`).
+3. **UX, interaction & motion craft**: `apple-design` and `emil-design-eng` (`emilkowalski/skills`).
+4. **Modern browser code**: Chrome `Modern Web Guidance` (`npx -y modern-web-guidance@latest search/retrieve/legacy-scan`).
+5. **Final QA audit**: Vercel `web-design-guidelines` (`vercel-labs/web-interface-guidelines` `command.md`, terse `file:line` format) plus desktop (`1440×900`) and phone (`390×844`) screenshots.
+
+Also:
+- Check `DESIGN_SYSTEM.md`; if none exists yet, grill the user to define the site design system before broad redesigns.
+- Report the tools used, what the checkers caught, and desktop + phone screenshots in every PR.
+- Run `npm test` and bump `?v=` and `CACHE` in `index.html` and `sw.js` when editing JS or CSS.
