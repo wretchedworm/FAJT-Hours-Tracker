@@ -67,6 +67,20 @@ Your password never leaves your device; it is hashed into a long ID and only tha
 ID is sent. This also means **there is no password reset**. Forget the password
 and the records under it are unreachable.
 
+## Keeping the database awake
+
+Supabase pauses a free project after about a week without enough database
+activity. The `Keep Supabase awake` GitHub Actions workflow runs
+`scripts/supabase-keepalive.sh` twice a day, which calls `fajt_load` a few
+times with a room ID that never exists, so it reads no one's data. The same
+workflow re-enables itself on every run, so GitHub's rule that switches off
+scheduled workflows after 60 days without commits never kicks in.
+
+If the project does get paused anyway, the workflow fails with a message
+saying so. A paused project cannot be woken by requests: restore it from the
+Supabase dashboard, then run the workflow once by hand (Actions tab →
+Keep Supabase awake → Run workflow) to check it passes.
+
 ## Open locally
 
 Double-click `index.html`, or for the installable/offline behaviour run:

@@ -1,34 +1,44 @@
 name: Keep Supabase awake
 
-# Supabase's free tier pauses a project after about a week with no API
-# activity. This makes a harmless request to the project's REST endpoint
-# on a schedule so it never goes long enough without activity to pause.
+# Supabase pauses a free-plan project after a week without enough database
+# activity, and says a few requests a day usually keep it awake. A ping every
+# 3 days was not enough: the project was paused on 3 Dec 2026 even though
+# every ping before that succeeded. So this now runs twice a day and makes a
+# few real queries each time (see scripts/supabase-keepalive.sh).
+#
+# GitHub also switches off scheduled workflows after 60 days with no commits.
+# The second job re-enables this workflow on every run, which resets that
+# 60-day count, so the schedule keeps running even if the repo goes quiet.
 
 on:
   schedule:
-    - cron: "0 0 */3 * *" # every 3 days at 00:00 UTC
+    # Off the hour on purpose: GitHub delays or drops runs at busy times.
+    - cron: "23 1 * * *"   # 09:23 Singapore time
+    - cron: "23 13 * * *"  # 21:23 Singapore time
   workflow_dispatch: {}
+
+permissions:
+  contents: read
 
 jobs:
   ping:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      - name: Query the Supabase database
+        run: scripts/supabase-keepalive.sh config.js
 
-      - name: Ping Supabase REST endpoint
+  stay-scheduled:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Re-enable this workflow so GitHub does not switch it off
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          url=$(grep -oP '(?<=url: ")[^"]*' config.js)
-          key=$(grep -oP '(?<=anonKey: ")[^"]*' config.js)
-          if [ -z "$url" ] || [ -z "$key" ]; then
-            echo "Could not read Supabase url/anonKey from config.js" >&2
-            exit 1
-          fi
-          status=$(curl -sS -o /dev/null -w "%{http_code}" "$url/rest/v1/rpc/fajt_load?room_id=keep-awake-ping-1" -H "apikey: $key") || {
-            echo "curl failed to reach Supabase" >&2
-            exit 1
-          }
-          echo "Supabase REST endpoint responded with HTTP $status"
-          case "$status" in
-            2??) ;;
-            *) echo "Expected a 2xx response, got HTTP $status" >&2; exit 1 ;;
-          esac
+          gh api -X PUT \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/keep-supabase-awake.yml/enable"
+          echo "Workflow re-enabled; GitHub's 60-day inactivity count is reset."
