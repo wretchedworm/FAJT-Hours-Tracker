@@ -800,11 +800,31 @@ function openRestoreModal() {
   };
 }
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function openPrivacyModal() {
   const sync = globalThis.FAJTSync;
-  const syncLine = sync?.connected
-    ? "Cloud sync is currently on using legacy shared-passcode sync. Private per-user Google Sign-In on Cloudflare is planned next."
-    : "Cloud sync is off. Nothing leaves this device unless you turn sync on in Settings.";
+  let syncLine;
+  if (sync?.mode === "cloudflare" && sync.user) {
+    syncLine = `Signed in with Google (${escapeHtml(sync.user.email)}). Your records sync to a private, per-user Cloudflare D1 database with automatic 7-day backups. Only your account can access your records.`;
+  } else if (sync?.mode === "cloudflare") {
+    syncLine = "Cloud sync is off. Nothing leaves this device unless you sign in with Google in Settings.";
+  } else if (sync?.connected) {
+    syncLine = "Cloud sync is currently on using legacy shared-passcode sync. Private per-user Google Sign-In on Cloudflare is available on the Cloudflare deployment.";
+  } else {
+    syncLine = "Cloud sync is off. Nothing leaves this device unless you turn sync on in Settings.";
+  }
+  const deleteLine = sync?.mode === "cloudflare" && sync.user
+    ? "Use Delete cloud account and data in Settings to permanently erase your cloud account and synced hours, or Reset data to clear records on this device."
+    : "Use Reset current pay cycle or Reset all app data in Settings to remove records from this device at any time.";
+
   openModal("How your data is stored", `
     <div class="info-list">
       <div class="info-item">
@@ -821,7 +841,7 @@ function openPrivacyModal() {
       </div>
       <div class="info-item">
         <strong>Deleting your data</strong>
-        <p>Use Reset current pay cycle or Reset all app data in Settings to remove records from this device at any time.</p>
+        <p>${deleteLine}</p>
       </div>
     </div>
     <div class="modal-actions">
@@ -840,31 +860,167 @@ const SYNC_LABELS = {
   error:   { text: "Sync problem",        tone: "error" },
 };
 
+const GOOGLE_G_SVG = `<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92a8.78 8.78 0 0 0 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.33-1.58-5.04-3.71H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.96 10.71a5.41 5.41 0 0 1 0-3.42V4.96H.96a9 9 0 0 0 0 8.08l3-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A8.99 8.99 0 0 0 9 0 9 9 0 0 0 .96 4.96l3 2.33C4.67 5.16 6.66 3.58 9 3.58z"/></svg>`;
+
 function syncSettingsHTML() {
   const sync = globalThis.FAJTSync;
   if (!sync?.configured) {
-    return `<div class="settings-zone"><h3 class="zone-title">Device sync</h3><p class="zone-note">Cross-device sync is not configured yet. Add your Supabase URL and key to <b translate="no">config.js</b> to switch it on.</p></div>`;
+    return `<div class="settings-zone"><h3 class="zone-title">Device sync</h3><p class="zone-note">Cloud sync is off on this copy. Export or restore JSON backups above to move hours between devices.</p></div>`;
   }
+
+  if (sync.mode === "cloudflare") {
+    if (!sync.user) {
+      return `
+        <div class="settings-zone">
+          <h3 class="zone-title">Device sync</h3>
+          <p class="zone-note">Sign in with Google to sync your hours privately between phone and Mac. Only your account can access your records.</p>
+          <button id="googleSignIn" type="button" class="google-button">${GOOGLE_G_SVG}<span>Sign in with Google</span></button>
+        </div>`;
+    }
+    const label = SYNC_LABELS[sync.status] || SYNC_LABELS.local;
+    const statusText = `${label.text}${sync.statusDetail ? ` (${escapeHtml(sync.statusDetail)})` : ""}`;
+    const legacyRow = sync.legacyConfigured
+      ? `<button id="importLegacyBtn" type="button" class="settings-row"><span class="settings-row-text"><strong>Import from old passcode sync</strong><small>Copy hours from a previous passcode room into your Google account</small></span><span class="row-chevron" aria-hidden="true">›</span></button>`
+      : "";
+    return `
+      <div class="settings-zone">
+        <h3 class="zone-title">Device sync</h3>
+        <div class="account-card">
+          <strong>${escapeHtml(sync.user.email)}</strong>
+          <small>Status: ${statusText}</small>
+        </div>
+        <button id="syncNow" type="button" class="settings-row"><span class="settings-row-text"><strong>Sync now</strong><small>Pull the latest records from your other devices</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+        ${legacyRow}
+        <button id="cloudSignOut" type="button" class="settings-row"><span class="settings-row-text"><strong>Sign out on this device</strong><small>Your local and cloud records are kept</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+        <button id="deleteCloudAccount" type="button" class="settings-row settings-row-danger"><span class="settings-row-text"><strong>Delete cloud account and data</strong><small>Permanently erase your cloud account and synced hours</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+      </div>`;
+  }
+
+  // Legacy Supabase passcode fallback (static hosts without Cloudflare Worker)
   if (!sync.connected) {
     return `<div class="settings-zone"><h3 class="zone-title">Device sync</h3><button id="syncConnect" type="button" class="settings-row"><span class="settings-row-text"><strong>Turn on device sync</strong><small>Share your hours between phone and Mac</small></span><span class="row-chevron" aria-hidden="true">›</span></button></div>`;
   }
   const label = SYNC_LABELS[sync.status] || SYNC_LABELS.local;
-  return `<div class="settings-zone"><h3 class="zone-title">Device sync</h3><p class="zone-note">Status: <b>${label.text}</b>${sync.statusDetail ? ` (${sync.statusDetail})` : ""}</p><button id="syncNow" type="button" class="settings-row"><span class="settings-row-text"><strong>Sync now</strong><small>Pull the latest records from your other devices</small></span><span class="row-chevron" aria-hidden="true">›</span></button><button id="syncForget" type="button" class="settings-row settings-row-danger"><span class="settings-row-text"><strong>Stop syncing on this device</strong><small>Your cloud records are kept</small></span><span class="row-chevron" aria-hidden="true">›</span></button></div>`;
+  return `<div class="settings-zone"><h3 class="zone-title">Device sync</h3><p class="zone-note">Status: <b>${label.text}</b>${sync.statusDetail ? ` (${escapeHtml(sync.statusDetail)})` : ""}</p><button id="syncNow" type="button" class="settings-row"><span class="settings-row-text"><strong>Sync now</strong><small>Pull the latest records from your other devices</small></span><span class="row-chevron" aria-hidden="true">›</span></button><button id="syncForget" type="button" class="settings-row settings-row-danger"><span class="settings-row-text"><strong>Stop syncing on this device</strong><small>Your cloud records are kept</small></span><span class="row-chevron" aria-hidden="true">›</span></button></div>`;
 }
 
 function wireSyncSettings() {
   const sync = globalThis.FAJTSync;
   if (!sync?.configured) return;
+
+  const googleBtn = $("googleSignIn");
+  if (googleBtn) googleBtn.onclick = () => sync.startGoogleSignIn();
+
+  const signOutBtn = $("cloudSignOut");
+  if (signOutBtn) signOutBtn.onclick = async () => {
+    if (signOutBtn.disabled) return;
+    signOutBtn.disabled = true;
+    try {
+      await sync.signOut();
+      closeModal();
+      showToast("Signed out on this device");
+    } finally {
+      signOutBtn.disabled = false;
+    }
+  };
+
+  const deleteCloudBtn = $("deleteCloudAccount");
+  if (deleteCloudBtn) deleteCloudBtn.onclick = openDeleteCloudModal;
+
+  const importLegacyBtn = $("importLegacyBtn");
+  if (importLegacyBtn) importLegacyBtn.onclick = openLegacyImportModal;
+
   const connect = $("syncConnect");
   if (connect) connect.onclick = () => openPasscodePrompt({ fromSettings: true });
+
   const now = $("syncNow");
   if (now) now.onclick = async () => {
+    if (now.disabled) return;
+    now.disabled = true;
     showToast("Syncing…");
-    await sync.refresh();
-    showToast(sync.status === "synced" ? "Up to date" : "Could not sync. Check your connection and try again.");
+    try {
+      await sync.refresh();
+      showToast(sync.status === "synced" ? "Up to date" : "Could not sync. Check your connection and try again.");
+    } finally {
+      now.disabled = false;
+    }
   };
+
   const forget = $("syncForget");
   if (forget) forget.onclick = () => { sync.disconnect(); closeModal(); showToast("Sync turned off on this device"); };
+}
+
+function openLegacyImportModal() {
+  openModal("Import from old passcode sync", `
+    <form id="legacyImportForm" novalidate>
+      <div class="summary-box">
+        <strong>One-time migration</strong>
+        <p class="muted">Enter your old sync passcode to copy your previous hours into your private Google account. Existing dates on this device are preserved.</p>
+      </div>
+      <label class="field"><span>Old sync passcode</span><input id="legacyPasscodeInput" name="legacyPasscode" type="password" autocomplete="current-password" placeholder="Your old passcode…"></label>
+      <p id="legacyImportError" class="error-text" role="alert"></p>
+      <div class="modal-actions">
+        <button id="cancelLegacyImport" type="button" class="button button-secondary">Cancel</button>
+        <button id="confirmLegacyImport" type="submit" class="button button-primary">Import hours</button>
+      </div>
+    </form>`);
+  const input = $("legacyPasscodeInput");
+  const submit = $("confirmLegacyImport");
+  maybeFocusDesktop(input);
+  $("cancelLegacyImport").onclick = openSettings;
+  $("legacyImportForm").onsubmit = async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
+    submit.textContent = "Importing…";
+    $("legacyImportError").textContent = "";
+    try {
+      const { importedEntries } = await globalThis.FAJTSync.importLegacyPasscode(input.value);
+      closeModal();
+      showToast(importedEntries ? `Imported ${importedEntries} ${importedEntries === 1 ? "entry" : "entries"}` : "Records already up to date");
+    } catch (error) {
+      $("legacyImportError").textContent = error.message;
+      submit.disabled = false;
+      submit.textContent = "Import hours";
+    }
+  };
+}
+
+function openDeleteCloudModal() {
+  const email = globalThis.FAJTSync?.user?.email || "";
+  openModal("Delete cloud account?", `
+    <form id="deleteCloudForm" novalidate>
+      <div class="reset-warning">
+        <strong>Your cloud account (${escapeHtml(email)}) and all synced hours will be permanently erased.</strong>
+        <p>Records saved locally on this device are kept unless you also reset local data. This action cannot be undone.</p>
+      </div>
+      <label class="field"><span>Type <b>DELETE</b> to confirm</span><input id="deleteCloudInput" name="deleteCloudConfirm" type="text" autocomplete="off" spellcheck="false" placeholder="DELETE"></label>
+      <p id="deleteCloudError" class="error-text" role="alert"></p>
+      <div class="modal-actions">
+        <button id="cancelDeleteCloud" type="button" class="button button-secondary" autofocus>Cancel</button>
+        <button id="confirmDeleteCloud" type="submit" class="button button-danger" disabled>Delete cloud data</button>
+      </div>
+    </form>`);
+  $("cancelDeleteCloud").onclick = openSettings;
+  $("deleteCloudInput").addEventListener("input", () => {
+    $("confirmDeleteCloud").disabled = $("deleteCloudInput").value.trim().toUpperCase() !== "DELETE";
+  });
+  $("deleteCloudForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $("confirmDeleteCloud");
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = "Deleting…";
+    $("deleteCloudError").textContent = "";
+    try {
+      await globalThis.FAJTSync.deleteCloudAccount();
+      closeModal();
+      showToast("Cloud account deleted");
+    } catch (error) {
+      $("deleteCloudError").textContent = error.message;
+      btn.disabled = false;
+      btn.textContent = "Delete cloud data";
+    }
+  };
 }
 
 function openPasscodePrompt({ fromSettings = false } = {}) {
@@ -893,8 +1049,6 @@ function openPasscodePrompt({ fromSettings = false } = {}) {
       await globalThis.FAJTSync.connect(input.value);
       closeModal();
       showToast("Sync is on");
-      // If the cloud had nothing for this passcode, this device still needs a
-      // cycle set up. If it pulled an existing cycle, settings already exist.
       maybeOpenSetup();
     } catch (error) {
       $("passcodeError").textContent = error.message;
@@ -999,15 +1153,25 @@ render();
 /* ---------------------------------------------------------------- boot sync */
 
 (async () => {
+  const params = new URLSearchParams(location.search);
+  const signedInFlag = params.get("signed_in");
+  const authError = params.get("auth_error");
+  if (signedInFlag || authError) {
+    history.replaceState({}, "", location.pathname);
+  }
+
   const sync = globalThis.FAJTSync;
   if (!sync) return;
 
   sync.onStatus(renderSyncPill);
-  if (!sync.configured) return;
-
   await sync.restore();
-  // Local-first by default: never force a sync passcode wall on first launch.
-  // Existing synced devices restore automatically above; new devices start
-  // tracking on-device right away and can opt into sync in Settings.
+
+  if (signedInFlag && sync.user) {
+    showToast("Signed in with Google");
+  } else if (authError) {
+    showToast(authError === "cancelled" ? "Sign-in cancelled" : "Could not sign in with Google. Try again in Settings.");
+  }
+
+  // Local-first by default: never force a sign-in or sync prompt on first launch.
   maybeOpenSetup();
 })();

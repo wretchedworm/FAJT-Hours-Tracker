@@ -266,3 +266,86 @@ test("concurrent reconcile calls serialize instead of overlapping network reques
   assert.equal(maxConcurrent, 1);
 });
 
+test("sync.js auto-detects Cloudflare backend via /api/me, syncs with X-FAJT-Client, imports legacy room, and deletes cloud account", async () => {
+  const storeMap = new Map();
+  const localStorage = {
+    getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
+    setItem: (k, v) => storeMap.set(k, String(v)),
+    removeItem: (k) => storeMap.delete(k),
+  };
+  let cloudState = {
+    version: 1,
+    name: "Alex",
+    entries: [{ id: "e1", date: "2026-12-10", clockIn: 480, clockOut: 1020, netMinutes: 510 }],
+    entryStamps: { "2026-12-10": 1000 },
+    deletedEntries: {},
+    openingBalances: {},
+    cycleSettings: {},
+  };
+  let deleted = false;
+  let sawClientHeader = false;
+
+  const sandbox = {
+    localStorage,
+    location: { protocol: "https:" },
+    navigator: { onLine: true },
+    document: { visibilityState: "hidden", addEventListener() {} },
+    addEventListener() {},
+    setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {},
+    TextEncoder, Date, crypto: globalThis.crypto, console,
+    FAJT_CONFIG: { url: "https://legacy.supabase.test", anonKey: "anon" },
+    fetch: async (url, options = {}) => {
+      if (url === "/api/me") {
+        return {
+          ok: true, status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          json: async () => ({ provider: "cloudflare", authenticated: true, user: { email: "alex@example.com", displayName: "Alex" } }),
+        };
+      }
+      if (url === "/api/sync") {
+        sawClientHeader = options.headers?.["X-FAJT-Client"] === "1";
+        const body = JSON.parse(options.body);
+        const mergedDates = new Map(cloudState.entries.map((e) => [e.date, e]));
+        for (const e of body.state.entries || []) mergedDates.set(e.date, e);
+        cloudState = { ...cloudState, entries: [...mergedDates.values()] };
+        return { ok: true, status: 200, json: async () => ({ state: cloudState }) };
+      }
+      if (url === "/api/account" && options.method === "DELETE") {
+        assert.equal(options.headers?.["X-FAJT-Client"], "1");
+        assert.equal(JSON.parse(options.body).confirm, "DELETE");
+        deleted = true;
+        return { ok: true, status: 200, json: async () => ({ deleted: true }) };
+      }
+      if (String(url).endsWith("/fajt_load")) {
+        return {
+          ok: true, status: 200,
+          text: async () => JSON.stringify({
+            entries: [{ id: "old1", date: "2026-12-08", clockIn: 480, clockOut: 1020, netMinutes: 510 }],
+            entryStamps: { "2026-12-08": 500 },
+          }),
+        };
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    },
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  SOURCES.forEach((src) => vm.runInContext(src, sandbox));
+
+  const restored = await sandbox.FAJTSync.restore();
+  assert.equal(restored, true);
+  assert.equal(sandbox.FAJTSync.mode, "cloudflare");
+  assert.equal(sandbox.FAJTSync.user.email, "alex@example.com");
+  assert.equal(sawClientHeader, true);
+  assert.deepEqual(dates(JSON.parse(localStorage.getItem(LOCAL_KEY))), ["2026-12-10"]);
+
+  const imported = await sandbox.FAJTSync.importLegacyPasscode("oldpass");
+  assert.equal(imported.importedEntries, 1);
+  assert.deepEqual(dates(JSON.parse(localStorage.getItem(LOCAL_KEY))), ["2026-12-08", "2026-12-10"]);
+
+  await sandbox.FAJTSync.deleteCloudAccount();
+  assert.equal(deleted, true);
+  assert.equal(sandbox.FAJTSync.connected, false);
+});
+
+

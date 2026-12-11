@@ -1,0 +1,17 @@
+# Exclude backend, tests, docs, scripts, and tooling from public static assets.
+worker/
+scripts/
+.git/
+.github/
+.claude/
+.cursor/
+.wrangler/
+node_modules/
+*.test.js
+*.md
+*.sql
+package.json
+package-lock.json
+wrangler.toml
+.gitignore
+.assetsignore
