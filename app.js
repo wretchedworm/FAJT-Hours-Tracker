@@ -903,10 +903,11 @@ function syncSettingsHTML() {
           </div>
         </div>`;
     }
-    const label = SYNC_LABELS[sync.status] || SYNC_LABELS.local;
-    const statusText = `${label.text}${sync.statusDetail ? ` (${escapeHtml(sync.statusDetail)})` : ""}`;
-    const legacyRow = sync.legacyConfigured
-      ? `<button id="importLegacyBtn" type="button" class="settings-row"><span class="settings-row-text"><strong>Import from old passcode sync</strong><small>Copy hours from a previous passcode room into your Google account</small></span><span class="row-chevron" aria-hidden="true">›</span></button>`
+    const statusText = sync.status === "synced"
+      ? "Synced automatically"
+      : `${(SYNC_LABELS[sync.status] || SYNC_LABELS.local).text}${sync.statusDetail ? ` (${escapeHtml(sync.statusDetail)})` : ""}`;
+    const retryRow = sync.status === "error"
+      ? `<button id="syncNow" type="button" class="settings-row"><span class="settings-row-text"><strong>Retry sync</strong><small>Try syncing your hours again now</small></span><span class="row-action-icon" aria-hidden="true">↻</span></button>`
       : "";
     return `
       <div class="settings-zone">
@@ -915,12 +916,11 @@ function syncSettingsHTML() {
           <div class="account-header">
             <div class="account-meta">
               <strong>${escapeHtml(sync.user.email)}</strong>
-              <small>Status: ${statusText}</small>
+              <small>${statusText}</small>
             </div>
             <button id="cloudSignOut" type="button" class="button-chip">Sign out</button>
           </div>
-          <button id="syncNow" type="button" class="settings-row"><span class="settings-row-text"><strong>Sync now</strong><small>Pull the latest records from your other devices</small></span><span class="row-action-icon" aria-hidden="true">↻</span></button>
-          ${legacyRow}
+          ${retryRow}
         </div>
       </div>`;
   }
@@ -935,8 +935,12 @@ function syncSettingsHTML() {
         </div>
       </div>`;
   }
-  const label = SYNC_LABELS[sync.status] || SYNC_LABELS.local;
-  const statusText = `${label.text}${sync.statusDetail ? ` (${escapeHtml(sync.statusDetail)})` : ""}`;
+  const statusText = sync.status === "synced"
+    ? "Synced automatically"
+    : `${(SYNC_LABELS[sync.status] || SYNC_LABELS.local).text}${sync.statusDetail ? ` (${escapeHtml(sync.statusDetail)})` : ""}`;
+  const retryRow = sync.status === "error"
+    ? `<button id="syncNow" type="button" class="settings-row"><span class="settings-row-text"><strong>Retry sync</strong><small>Try syncing your hours again now</small></span><span class="row-action-icon" aria-hidden="true">↻</span></button>`
+    : "";
   return `
     <div class="settings-zone">
       <h3 class="zone-title">Account and cloud sync</h3>
@@ -944,11 +948,11 @@ function syncSettingsHTML() {
         <div class="account-header">
           <div class="account-meta">
             <strong>Legacy passcode sync</strong>
-            <small>Status: ${statusText}</small>
+            <small>${statusText}</small>
           </div>
           <button id="syncForget" type="button" class="button-chip">Turn off</button>
         </div>
-        <button id="syncNow" type="button" class="settings-row"><span class="settings-row-text"><strong>Sync now</strong><small>Pull the latest records from your other devices</small></span><span class="row-action-icon" aria-hidden="true">↻</span></button>
+        ${retryRow}
       </div>
     </div>`;
 }
@@ -976,9 +980,6 @@ function wireSyncSettings() {
   const deleteCloudBtn = $("deleteCloudAccount");
   if (deleteCloudBtn) deleteCloudBtn.onclick = openDeleteCloudModal;
 
-  const importLegacyBtn = $("importLegacyBtn");
-  if (importLegacyBtn) importLegacyBtn.onclick = openLegacyImportModal;
-
   const connect = $("syncConnect");
   if (connect) connect.onclick = () => openPasscodePrompt({ fromSettings: true });
 
@@ -989,7 +990,12 @@ function wireSyncSettings() {
     showToast("Syncing…");
     try {
       await sync.refresh();
-      showToast(sync.status === "synced" ? "Up to date" : "Could not sync. Check your connection and try again.");
+      if (sync.status === "synced") {
+        openSettings();
+        showToast("Up to date");
+      } else {
+        showToast("Could not sync. Check your connection and try again.");
+      }
     } finally {
       now.disabled = false;
     }
@@ -997,41 +1003,6 @@ function wireSyncSettings() {
 
   const forget = $("syncForget");
   if (forget) forget.onclick = () => { sync.disconnect(); closeModal(); showToast("Sync turned off on this device"); };
-}
-
-function openLegacyImportModal() {
-  openModal("Import from old passcode sync", `
-    <form id="legacyImportForm" novalidate>
-      <div class="summary-box">
-        <strong>One-time migration</strong>
-        <p class="muted">Enter your old sync passcode to copy your previous hours into your private Google account. Existing dates on this device are preserved.</p>
-      </div>
-      <label class="field"><span>Old sync passcode</span><input id="legacyPasscodeInput" name="legacyPasscode" type="password" autocomplete="current-password" placeholder="Your old passcode…"></label>
-      <p id="legacyImportError" class="error-text" role="alert"></p>
-      <div class="modal-actions">
-        <button id="cancelLegacyImport" type="button" class="button button-secondary">Cancel</button>
-        <button id="confirmLegacyImport" type="submit" class="button button-primary">Import hours</button>
-      </div>
-    </form>`);
-  const input = $("legacyPasscodeInput");
-  const submit = $("confirmLegacyImport");
-  maybeFocusDesktop(input);
-  $("cancelLegacyImport").onclick = openSettings;
-  $("legacyImportForm").onsubmit = async (event) => {
-    event.preventDefault();
-    submit.disabled = true;
-    submit.textContent = "Importing…";
-    $("legacyImportError").textContent = "";
-    try {
-      const { importedEntries } = await globalThis.FAJTSync.importLegacyPasscode(input.value);
-      closeModal();
-      showToast(importedEntries ? `Imported ${importedEntries} ${importedEntries === 1 ? "entry" : "entries"}` : "Records already up to date");
-    } catch (error) {
-      $("legacyImportError").textContent = error.message;
-      submit.disabled = false;
-      submit.textContent = "Import hours";
-    }
-  };
 }
 
 function openDeleteCloudModal() {

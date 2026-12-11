@@ -1003,6 +1003,9 @@ dialog.modal[open]::backdrop {
   padding: 14px 16px;
   border-bottom: 1px solid var(--line);
 }
+.account-header:last-child {
+  border-bottom: 0;
+}
 .account-meta {
   min-width: 0;
 }
