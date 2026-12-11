@@ -10,5 +10,4 @@ run_worker_first = true
 [[d1_databases]]
 binding = "DB"
 database_name = "fajt-hours-db"
-# Replace with the database_id printed by `npx wrangler d1 create fajt-hours-db`
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "3675fa57-8a01-4b56-984b-c63f26bc1b85"
