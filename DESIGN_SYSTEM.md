@@ -12,17 +12,20 @@ This document is the source of truth for design tokens, themes, motion, accessib
 
 ---
 
-## 2. Visual Direction & Layout Status
+## 2. Visual Direction & Layout — Option A: Refined Current (Locked)
 
-> **Status: Pending user mockup review.**
-> The existing soft green rounded-card layout is well-liked. Before making broad aesthetic or structural changes to card geometry, typography scale, or eyebrow removal, confirm the chosen visual direction from the interactive mockup comparison (**Current**, **Refined Current**, or **Calm Utility**) and lock the final choice here.
-
-### Non-Negotiable Layout & Craft Guardrails (Apply Immediately)
-- **Single-column centered workspace** (`max-width: 780px`), zero horizontal overflow down to `390px` phone width.
-- **Tabular numerals:** Always apply `font-variant-numeric: tabular-nums` to all durations (`71h 30m`), clock times (`07:45–18:15`), calendar dates, and summary figures so digits align cleanly without introducing a monospace font.
-- **Balanced grids:** Never leave unintentional orphan slots in multi-column grids (e.g., Pay Cycle metric tiles must balance cleanly across rows).
-- **Safe areas:** Respect `env(safe-area-inset-top)` and `env(safe-area-inset-bottom)` for standalone iOS PWA presentation, and prefer `dvh` over `vh`.
-- **Touch targets:** Keep all primary and secondary interactive controls at least `44×44px` on touch devices (`touch-action: manipulation`, intentional `-webkit-tap-highlight-color`).
+- **Silhouette:** Preserve the calm, soft-rounded single-column card stack (`max-width: 780px`, `24px` outer cards, dark focal Pay Cycle panel above raised surface cards for Today, Calendar, and Hours this cycle).
+- **Direct headings, zero decorative chrome:** Start sections directly with sentence-case `<h1>` / `<h2>` headings — no tracked-out `ALL CAPS` eyebrow kickers, no redundant non-interactive header pills, and no nested card-in-card cages (use a single inset hairline strip inside Today rather than 3 bordered sub-cards).
+- **Typography discipline (system UI + 3 body sizes):**
+  - Single font family: `-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif` (native optical sizing and tracking across iOS/macOS/Windows/Linux; never reference an unloaded web font).
+  - Primary greeting `<h1>`: `clamp(1.625rem, 5vw, 2.125rem)` (`-0.03em` tracking, `text-wrap: balance`).
+  - Three consistent body scale steps below `<h1>`:
+    - `--text-h2: 1.1875rem` (`19px`, section headings, `-0.02em` tracking, `text-wrap: balance`)
+    - `--text-body: 0.9375rem` (`15px`, body copy, buttons, inputs, list titles)
+    - `--text-sm: 0.8125rem` (`13px`, secondary labels, metadata, timestamps — minimum size above the fold)
+  - Metric figures (`1.3125rem`–`1.5rem`, bold) and all durations (`71h 30m`), times (`07:45–18:15`), calendar dates, and list totals must use `font-variant-numeric: tabular-nums`.
+- **Balanced Pay Cycle layout:** Header shows cycle dates + quiet payable-days count (no redundant total pill). Below the progress bar: a balanced 3-column stat row (`Clocked` highlighted, `Hours left` / `Above target`, `Maximum`) above a full-width daily pace row (`Daily average needed` + available days on left, duration figure on right) — zero empty orphan slots.
+- **Safe areas & touch targets:** Respect `env(safe-area-inset-top)` / `env(safe-area-inset-bottom)`, use `dvh` over `vh`, and keep all interactive controls `>= 44×44px` (`touch-action: manipulation`, `-webkit-tap-highlight-color: transparent`).
 
 ---
 
@@ -33,7 +36,7 @@ Keep all **6 per-device palettes** stored in `localStorage` (`fajt-theme-v1`), p
 
 | Theme ID | Name | Japanese | Mode | Background `--bg` | Panel `--panel` | Accent `--accent` | Worked `--mint-dark` |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `system` *(planned)* | System | 自動 | Follows OS | `seiheki` / `fukamidori` | `seiheki` / `fukamidori` | `seiheki` / `fukamidori` | `seiheki` / `fukamidori` |
+| `system` *(default)* | System | 自動 | Follows OS | `seiheki` / `fukamidori` | `seiheki` / `fukamidori` | `seiheki` / `fukamidori` | `seiheki` / `fukamidori` |
 | `seiheki` *(default light)* | Teal & Pine | 青碧 | Light | `#eef2ec` | `#163f3b` | `#2f915f` | `#237a5c` |
 | `nando` | Forest & Teal | 納戸 | Light | `#eef2eb` | `#173a2b` | `#1f8f88` | `#256b56` |
 | `koke` | Moss & Forest | 苔 | Light | `#f1f0e5` | `#233820` | `#5f7d34` | `#3f7d52` |

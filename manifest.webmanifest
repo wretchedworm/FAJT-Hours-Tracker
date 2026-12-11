@@ -4,7 +4,14 @@
   "description": "Track worked hours across two monthly pay cycles.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#f4f5ef",
-  "theme_color": "#102a27",
-  "icons": []
+  "background_color": "#eef2ec",
+  "theme_color": "#163f3b",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23163f3b'/%3E%3Ccircle cx='256' cy='256' r='152' fill='none' stroke='%2357c08c' stroke-width='36'/%3E%3Cpath d='M256 168v96l64 40' fill='none' stroke='%23ffffff' stroke-width='36' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
 }
