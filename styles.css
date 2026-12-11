@@ -898,24 +898,44 @@ dialog.modal[open]::backdrop {
 }
 
 /* ======================================================================
-   SETTINGS SECTIONS — Clean Semantic Color Separation
+   SETTINGS SECTIONS — Distinct Labels, Grouped Rows & Clear Hierarchy
    ====================================================================== */
 .settings-zone {
   margin-top: 24px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
+}
+.settings-zone:first-child {
+  margin-top: 0;
 }
 .zone-title {
-  font-size: var(--text-body);
-  font-weight: 700;
-  margin: 0 0 6px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--muted);
+  margin: 0 0 8px 4px;
 }
-.zone-title-danger { color: var(--danger); }
 .zone-note {
-  margin: 4px 0 10px;
+  margin: 0 0 10px 4px;
   color: var(--muted);
   font-size: var(--text-sm);
   line-height: 1.45;
+}
+.zone-note-below {
+  margin: 8px 4px 0;
+}
+
+.settings-group {
+  border-radius: 16px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.settings-group-padded {
+  padding: 14px 16px;
+}
+.settings-group-padded .zone-note {
+  margin: 0;
+}
+.settings-group-danger {
+  background: var(--surface);
+  border: 1px solid var(--danger-border);
 }
 
 .settings-row {
@@ -924,23 +944,24 @@ dialog.modal[open]::backdrop {
   justify-content: space-between;
   gap: 12px;
   width: 100%;
-  min-height: 52px;
-  padding: 12px 6px;
-  margin: 0 -6px;
+  min-height: 54px;
+  padding: 13px 16px;
   border: 0;
   border-bottom: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 0;
   text-align: left;
   background: transparent;
   cursor: pointer;
-  transition: transform 120ms var(--ease-out), background-color 160ms ease;
+  transition: background-color 150ms ease;
 }
-.settings-row:last-of-type { border-bottom: 0; }
-.settings-row:active { transform: scale(0.99); background: var(--surface-2); }
+.settings-row:last-child { border-bottom: 0; }
+.settings-row:active { background: var(--line); }
+.settings-row:disabled { opacity: 0.55; cursor: not-allowed; }
 .settings-row-text { min-width: 0; }
 .settings-row strong {
   display: block;
   font-size: var(--text-body);
+  font-weight: 700;
   color: var(--text);
 }
 .settings-row small {
@@ -948,6 +969,7 @@ dialog.modal[open]::backdrop {
   margin-top: 2px;
   color: var(--muted);
   font-size: var(--text-sm);
+  line-height: 1.35;
 }
 .settings-row .row-chevron {
   flex-shrink: 0;
@@ -955,12 +977,64 @@ dialog.modal[open]::backdrop {
   font-size: 1.375rem;
   line-height: 1;
 }
+.settings-row .row-action-icon {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+}
 
 .settings-row-accent strong,
 .settings-row-accent .row-chevron { color: var(--mint-dark); }
 
+.settings-row-danger {
+  border-bottom-color: var(--danger-border);
+}
 .settings-row-danger strong,
 .settings-row-danger .row-chevron { color: var(--danger); }
+.settings-row-danger:active { background: var(--danger-bg); }
+
+.account-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.account-meta {
+  min-width: 0;
+}
+.account-meta strong {
+  display: block;
+  font-size: var(--text-body);
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.account-meta small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.button-chip {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--surface);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 120ms var(--ease-out), border-color 150ms ease, background-color 150ms ease;
+}
+.button-chip:active { transform: scale(0.97); }
+.button-chip:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .reset-warning {
   padding: 16px;
@@ -983,10 +1057,10 @@ dialog.modal[open]::backdrop {
   gap: 10px;
   width: 100%;
   min-height: 50px;
-  margin-top: 8px;
+  margin-top: 10px;
   padding: 12px 18px;
   border: 1.5px solid var(--line);
-  border-radius: 16px;
+  border-radius: 14px;
   color: var(--text);
   background: var(--surface);
   font-size: var(--text-body);
@@ -997,22 +1071,54 @@ dialog.modal[open]::backdrop {
 .google-button:active { transform: scale(0.97); }
 .google-button svg { flex-shrink: 0; }
 
-.account-card {
-  margin: 8px 0 6px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--surface-2);
+/* Native <details> disclosure for secondary sample tools (Modern Web Guidance) */
+.settings-disclosure {
+  margin-top: 24px;
 }
-.account-card strong {
-  display: block;
-  font-size: var(--text-body);
-  overflow-wrap: anywhere;
-}
-.account-card small {
-  display: block;
-  margin-top: 2px;
+.settings-disclosure-summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 4px;
   color: var(--muted);
   font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 10px;
+}
+.settings-disclosure-summary::-webkit-details-marker { display: none; }
+.settings-disclosure-summary::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  flex-shrink: 0;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+.settings-disclosure[open] > .settings-disclosure-summary::before {
+  transform: rotate(45deg);
+}
+.settings-disclosure-body {
+  padding-top: 6px;
+}
+.settings-disclosure::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+.settings-disclosure:not([open])::details-content {
+  block-size: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .settings-disclosure-summary::before {
+    transition: transform 180ms var(--ease-out);
+  }
+  .settings-disclosure::details-content {
+    transition: block-size 220ms var(--ease-out), content-visibility 220ms allow-discrete;
+  }
 }
 
 /* ======================================================================
@@ -1158,13 +1264,17 @@ dialog.modal[open]::backdrop {
   .button-dark:not(:disabled):hover { filter: brightness(1.12); }
   .button-secondary:not(:disabled):hover { filter: brightness(0.96); }
   .button-danger:not(:disabled):hover { filter: brightness(0.96); }
+  .button-chip:not(:disabled):hover { background: var(--accent-soft); border-color: var(--accent); }
   .chip-action:hover { filter: brightness(0.96); }
   .text-button:hover { background: var(--accent-soft); }
-  .entry-row:hover, .settings-row:hover { background: var(--surface-2); }
+  .entry-row:hover { background: var(--surface-2); }
+  .settings-row:not(:disabled):hover { background: var(--accent-soft); }
+  .settings-row-danger:not(:disabled):hover { background: var(--danger-bg); }
+  .settings-disclosure-summary:hover { color: var(--text); }
   .calendar-day:not(:disabled):hover { background: var(--surface-2); }
   .calendar-day.worked:not(:disabled):hover { filter: brightness(1.08); background: var(--mint-dark); }
   .theme-swatch:hover { border-color: var(--accent); }
-  .google-button:hover { background: var(--surface-2); border-color: var(--accent); }
+  .google-button:hover { background: var(--accent-soft); border-color: var(--accent); }
 }
 
 /* ======================================================================
@@ -1176,6 +1286,7 @@ dialog.modal[open]::backdrop {
   .icon-button,
   .chip-action,
   .button,
+  .button-chip,
   .google-button,
   .calendar-day,
   .text-button,
@@ -1189,6 +1300,7 @@ dialog.modal[open]::backdrop {
   .icon-button:active,
   .chip-action:active,
   .button:active,
+  .button-chip:active,
   .google-button:active,
   .calendar-day:active,
   .text-button:active,

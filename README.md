@@ -12,11 +12,11 @@ A mobile-first, local-first work-hours tracker for MOE FAJT teachers, covering t
 
 ## Live app
 
-https://wretchedworm.github.io/FAJT-Hours-Tracker/
+https://fajt-hours-tracker.wretchedworm.workers.dev
 
 Open that on any device. On iPhone, tap Share → **Add to Home Screen** to install it like an app (it works offline once installed).
 
-The app starts **local-first**: your hours stay strictly on your device unless you choose to turn on cloud sync in Settings.
+The app starts **local-first**: your hours stay strictly on your device unless you choose **Sign in with Google** in Settings.
 
 ---
 

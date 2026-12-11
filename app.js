@@ -607,37 +607,53 @@ function openEditOpen(entry) {
 
 function openSettings() {
   const cycle = cycleFor(today()), settings = currentSettings(cycle) || { nonWorkingDays: [] }, balance = openingBalance(cycle);
+  const sync = globalThis.FAJTSync;
+  const cloudSignedIn = sync?.mode === "cloudflare" && Boolean(sync.user);
+  const cycleSpan = `${formatDate(cycle.start, { day: "numeric", month: "short" })} – ${formatDate(cycle.end, { day: "numeric", month: "short" })}`;
+  const clearAllDesc = cloudSignedIn || sync?.connected
+    ? "Delete every saved pay cycle on this device and in cloud sync"
+    : "Delete every saved pay cycle on this device";
+  const deleteCloudRow = cloudSignedIn
+    ? `<button id="deleteCloudAccount" type="button" class="settings-row settings-row-danger"><span class="settings-row-text"><strong>Delete cloud account</strong><small>Erase your Google sync account and cloud copy (keeps hours on this device)</small></span><span class="row-chevron" aria-hidden="true">›</span></button>`
+    : "";
+
   openModal("Settings", `
-    <form id="settingsForm" novalidate>
-      <label class="field"><span>Your name</span><input id="settingsName" name="displayName" type="text" placeholder="e.g. Darren…" value="${(state.name || "").replace(/"/g, "&quot;")}" autocomplete="given-name" maxlength="30"></label>
-      <fieldset class="fieldset-clean">
-        <legend class="fieldset-legend">Regular non-working days</legend>
-        <div class="check-grid">${[1, 2, 3, 4, 5].map((d) => `<label class="check-option"><input type="checkbox" name="settingsOff" value="${d}" ${settings.nonWorkingDays.includes(d) ? "checked" : ""}>${dayNames[d]}</label>`).join("")}</div>
-      </fieldset>
-      <div class="split-fields">
-        <label class="field"><span>Opening hours</span><input id="settingsHours" name="openingHours" type="number" min="0" value="${Math.floor(balance / 60)}" inputmode="numeric" autocomplete="off"></label>
-        <label class="field"><span>Opening minutes</span><input id="settingsMinutes" name="openingMinutes" type="number" min="0" max="59" value="${balance % 60}" inputmode="numeric" autocomplete="off"></label>
-      </div>
-      <p id="settingsError" class="error-text" role="alert"></p>
-      <button id="saveSettings" type="submit" class="button button-primary full-width">Save settings</button>
-    </form>
-    ${appearanceHTML()}
-    ${dataBackupHTML()}
     ${syncSettingsHTML()}
     <div class="settings-zone">
-      <h3 class="zone-title">Privacy and data</h3>
-      <button id="openPrivacyInfo" type="button" class="settings-row"><span class="settings-row-text"><strong>How your data is stored</strong><small>Local storage, backups, and cloud sync</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+      <h3 class="zone-title">Pay cycle and name</h3>
+      <form id="settingsForm" novalidate>
+        <label class="field"><span>Your name</span><input id="settingsName" name="displayName" type="text" placeholder="e.g. Darren…" value="${(state.name || "").replace(/"/g, "&quot;")}" autocomplete="given-name" maxlength="30"></label>
+        <fieldset class="fieldset-clean">
+          <legend class="fieldset-legend">Regular non-working days</legend>
+          <div class="check-grid">${[1, 2, 3, 4, 5].map((d) => `<label class="check-option"><input type="checkbox" name="settingsOff" value="${d}" ${settings.nonWorkingDays.includes(d) ? "checked" : ""}>${dayNames[d]}</label>`).join("")}</div>
+        </fieldset>
+        <div class="split-fields">
+          <label class="field"><span>Opening hours</span><input id="settingsHours" name="openingHours" type="number" min="0" value="${Math.floor(balance / 60)}" inputmode="numeric" autocomplete="off"></label>
+          <label class="field"><span>Opening minutes</span><input id="settingsMinutes" name="openingMinutes" type="number" min="0" max="59" value="${balance % 60}" inputmode="numeric" autocomplete="off"></label>
+        </div>
+        <p id="settingsError" class="error-text" role="alert"></p>
+        <button id="saveSettings" type="submit" class="button button-primary full-width">Save settings</button>
+      </form>
     </div>
+    ${appearanceHTML()}
+    ${dataBackupHTML()}
     <div class="settings-zone">
-      <h3 class="zone-title">Testing</h3>
-      <button id="loadSampleData" type="button" class="settings-row settings-row-accent"><span class="settings-row-text"><strong>Load sample test data</strong><small>Add example workdays across this cycle</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
-      <p class="zone-note">Sample entries are marked “Test” and may include future dates. Reset the current cycle when finished.</p>
+      <h3 class="zone-title">Clear or delete data</h3>
+      <div class="settings-group settings-group-danger">
+        <button id="resetCycle" type="button" class="settings-row settings-row-danger"><span class="settings-row-text"><strong>Clear current pay cycle</strong><small>Remove hours and setup for ${cycleSpan} only</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+        <button id="resetAll" type="button" class="settings-row settings-row-danger"><span class="settings-row-text"><strong>Clear all saved hours</strong><small>${clearAllDesc}</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+        ${deleteCloudRow}
+      </div>
     </div>
-    <div class="settings-zone">
-      <h3 class="zone-title zone-title-danger">Reset data</h3>
-      <button id="resetCycle" type="button" class="settings-row settings-row-danger"><span class="settings-row-text"><strong>Reset current pay cycle</strong><small>Delete this cycle’s hours and setup only</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
-      <button id="resetAll" type="button" class="settings-row settings-row-danger"><span class="settings-row-text"><strong>Reset all app data</strong><small>Delete every saved cycle and start over</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
-    </div>`);
+    <details class="settings-disclosure">
+      <summary class="settings-disclosure-summary">Sample test data</summary>
+      <div class="settings-disclosure-body">
+        <div class="settings-group">
+          <button id="loadSampleData" type="button" class="settings-row settings-row-accent"><span class="settings-row-text"><strong>Load sample test data</strong><small>Add example workdays across this cycle</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+        </div>
+        <p class="zone-note zone-note-below">Sample entries are marked “Test” and may include future dates. Clear the current cycle when finished.</p>
+      </div>
+    </details>`);
   $("settingsForm").onsubmit = (e) => {
     e.preventDefault();
     const nonWorkingDays = [...document.querySelectorAll("input[name=settingsOff]:checked")].map((el) => Number(el.value));
@@ -678,12 +694,14 @@ function downloadTextFile(filename, content, mimeType) {
 function dataBackupHTML() {
   return `
     <div class="settings-zone">
-      <h3 class="zone-title">Data and backup</h3>
-      <p class="zone-note">Export your hours for your own records or back up to move devices anytime.</p>
-      <button id="exportCycleCsv" type="button" class="settings-row"><span class="settings-row-text"><strong>Export this cycle (CSV)</strong><small>Spreadsheet summary for the current pay cycle</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
-      <button id="exportAllCsv" type="button" class="settings-row"><span class="settings-row-text"><strong>Export all hours (CSV)</strong><small>Every saved pay cycle in one spreadsheet</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
-      <button id="downloadBackup" type="button" class="settings-row"><span class="settings-row-text"><strong>Download backup (JSON)</strong><small>Full copy you can restore on any device</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
-      <button id="restoreBackupBtn" type="button" class="settings-row"><span class="settings-row-text"><strong>Restore from backup</strong><small>Import hours from a saved FAJT backup file</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+      <h3 class="zone-title">Data, backup and privacy</h3>
+      <div class="settings-group">
+        <button id="exportCycleCsv" type="button" class="settings-row"><span class="settings-row-text"><strong>Export this cycle (CSV)</strong><small>Spreadsheet summary for the current pay cycle</small></span><span class="row-action-icon" aria-hidden="true">↓</span></button>
+        <button id="exportAllCsv" type="button" class="settings-row"><span class="settings-row-text"><strong>Export all hours (CSV)</strong><small>Every saved pay cycle in one spreadsheet</small></span><span class="row-action-icon" aria-hidden="true">↓</span></button>
+        <button id="downloadBackup" type="button" class="settings-row"><span class="settings-row-text"><strong>Download backup (JSON)</strong><small>Full copy you can restore on any device</small></span><span class="row-action-icon" aria-hidden="true">↓</span></button>
+        <button id="restoreBackupBtn" type="button" class="settings-row"><span class="settings-row-text"><strong>Restore from backup</strong><small>Import hours from a saved FAJT backup file</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+        <button id="openPrivacyInfo" type="button" class="settings-row"><span class="settings-row-text"><strong>How your data is stored</strong><small>Local storage, backups, and cloud sync</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+      </div>
     </div>`;
 }
 
@@ -822,8 +840,8 @@ function openPrivacyModal() {
     syncLine = "Cloud sync is off. Nothing leaves this device unless you turn sync on in Settings.";
   }
   const deleteLine = sync?.mode === "cloudflare" && sync.user
-    ? "Use Delete cloud account and data in Settings to permanently erase your cloud account and synced hours, or Reset data to clear records on this device."
-    : "Use Reset current pay cycle or Reset all app data in Settings to remove records from this device at any time.";
+    ? "Under Clear or delete data in Settings, you can clear a single cycle, clear all saved hours, or delete your cloud account while keeping your local copy on this device."
+    : "Under Clear or delete data in Settings, you can clear the current pay cycle or clear all saved hours on this device at any time.";
 
   openModal("How your data is stored", `
     <div class="info-list">
@@ -865,16 +883,24 @@ const GOOGLE_G_SVG = `<svg width="18" height="18" viewBox="0 0 18 18" aria-hidde
 function syncSettingsHTML() {
   const sync = globalThis.FAJTSync;
   if (!sync?.configured) {
-    return `<div class="settings-zone"><h3 class="zone-title">Device sync</h3><p class="zone-note">Cloud sync is off on this copy. Export or restore JSON backups above to move hours between devices.</p></div>`;
+    return `
+      <div class="settings-zone">
+        <h3 class="zone-title">Account and cloud sync</h3>
+        <div class="settings-group settings-group-padded">
+          <p class="zone-note">Cloud sync is off on this copy. Export or restore JSON backups below to move hours between devices.</p>
+        </div>
+      </div>`;
   }
 
   if (sync.mode === "cloudflare") {
     if (!sync.user) {
       return `
         <div class="settings-zone">
-          <h3 class="zone-title">Device sync</h3>
-          <p class="zone-note">Sign in with Google to sync your hours privately between phone and Mac. Only your account can access your records.</p>
-          <button id="googleSignIn" type="button" class="google-button">${GOOGLE_G_SVG}<span>Sign in with Google</span></button>
+          <h3 class="zone-title">Account and cloud sync</h3>
+          <div class="settings-group settings-group-padded">
+            <p class="zone-note">Sign in with Google to sync your hours privately between phone and Mac. Only your account can access your records.</p>
+            <button id="googleSignIn" type="button" class="google-button">${GOOGLE_G_SVG}<span>Sign in with Google</span></button>
+          </div>
         </div>`;
     }
     const label = SYNC_LABELS[sync.status] || SYNC_LABELS.local;
@@ -884,24 +910,47 @@ function syncSettingsHTML() {
       : "";
     return `
       <div class="settings-zone">
-        <h3 class="zone-title">Device sync</h3>
-        <div class="account-card">
-          <strong>${escapeHtml(sync.user.email)}</strong>
-          <small>Status: ${statusText}</small>
+        <h3 class="zone-title">Account and cloud sync</h3>
+        <div class="settings-group">
+          <div class="account-header">
+            <div class="account-meta">
+              <strong>${escapeHtml(sync.user.email)}</strong>
+              <small>Status: ${statusText}</small>
+            </div>
+            <button id="cloudSignOut" type="button" class="button-chip">Sign out</button>
+          </div>
+          <button id="syncNow" type="button" class="settings-row"><span class="settings-row-text"><strong>Sync now</strong><small>Pull the latest records from your other devices</small></span><span class="row-action-icon" aria-hidden="true">↻</span></button>
+          ${legacyRow}
         </div>
-        <button id="syncNow" type="button" class="settings-row"><span class="settings-row-text"><strong>Sync now</strong><small>Pull the latest records from your other devices</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
-        ${legacyRow}
-        <button id="cloudSignOut" type="button" class="settings-row"><span class="settings-row-text"><strong>Sign out on this device</strong><small>Your local and cloud records are kept</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
-        <button id="deleteCloudAccount" type="button" class="settings-row settings-row-danger"><span class="settings-row-text"><strong>Delete cloud account and data</strong><small>Permanently erase your cloud account and synced hours</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
       </div>`;
   }
 
   // Legacy Supabase passcode fallback (static hosts without Cloudflare Worker)
   if (!sync.connected) {
-    return `<div class="settings-zone"><h3 class="zone-title">Device sync</h3><button id="syncConnect" type="button" class="settings-row"><span class="settings-row-text"><strong>Turn on device sync</strong><small>Share your hours between phone and Mac</small></span><span class="row-chevron" aria-hidden="true">›</span></button></div>`;
+    return `
+      <div class="settings-zone">
+        <h3 class="zone-title">Account and cloud sync</h3>
+        <div class="settings-group">
+          <button id="syncConnect" type="button" class="settings-row"><span class="settings-row-text"><strong>Turn on device sync</strong><small>Share your hours between phone and Mac</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+        </div>
+      </div>`;
   }
   const label = SYNC_LABELS[sync.status] || SYNC_LABELS.local;
-  return `<div class="settings-zone"><h3 class="zone-title">Device sync</h3><p class="zone-note">Status: <b>${label.text}</b>${sync.statusDetail ? ` (${escapeHtml(sync.statusDetail)})` : ""}</p><button id="syncNow" type="button" class="settings-row"><span class="settings-row-text"><strong>Sync now</strong><small>Pull the latest records from your other devices</small></span><span class="row-chevron" aria-hidden="true">›</span></button><button id="syncForget" type="button" class="settings-row settings-row-danger"><span class="settings-row-text"><strong>Stop syncing on this device</strong><small>Your cloud records are kept</small></span><span class="row-chevron" aria-hidden="true">›</span></button></div>`;
+  const statusText = `${label.text}${sync.statusDetail ? ` (${escapeHtml(sync.statusDetail)})` : ""}`;
+  return `
+    <div class="settings-zone">
+      <h3 class="zone-title">Account and cloud sync</h3>
+      <div class="settings-group">
+        <div class="account-header">
+          <div class="account-meta">
+            <strong>Legacy passcode sync</strong>
+            <small>Status: ${statusText}</small>
+          </div>
+          <button id="syncForget" type="button" class="button-chip">Turn off</button>
+        </div>
+        <button id="syncNow" type="button" class="settings-row"><span class="settings-row-text"><strong>Sync now</strong><small>Pull the latest records from your other devices</small></span><span class="row-action-icon" aria-hidden="true">↻</span></button>
+      </div>
+    </div>`;
 }
 
 function wireSyncSettings() {
@@ -1088,29 +1137,37 @@ function openSampleDataConfirmation(cycle) {
 
 function openResetConfirmation(scope, cycle) {
   const isAll = scope === "all";
-  openModal(isAll ? "Reset all app data?" : "Reset this pay cycle?", `
+  const synced = Boolean(globalThis.FAJTSync?.connected);
+  const title = isAll ? "Clear all saved hours?" : "Clear this pay cycle?";
+  const headline = isAll
+    ? (synced ? "Every saved pay cycle on this device and in cloud sync will be cleared." : "Everything saved in this browser will be cleared.")
+    : (synced ? "All entries and settings for the current pay cycle will be cleared across your synced devices." : "All entries and settings for the current pay cycle will be cleared.");
+  const detail = isAll
+    ? "This includes every pay cycle, opening balance, regular days off, and work entry. Your Google account stays signed in."
+    : "Older pay cycles will remain untouched.";
+  openModal(title, `
     <form id="resetForm" novalidate>
       <div class="reset-warning">
-        <strong>${isAll ? "Everything saved in this browser will be deleted." : "All entries and settings for the current pay cycle will be deleted."}</strong>
-        <p>${isAll ? "This includes every pay cycle, opening balance, regular days off, and work entry." : "Older pay cycles will remain untouched."}</p>
+        <strong>${headline}</strong>
+        <p>${detail}</p>
         <p>This action cannot be undone.</p>
       </div>
-      <label class="field"><span>Type <b>RESET</b> to confirm</span><input id="resetConfirmation" name="resetConfirm" type="text" autocomplete="off" spellcheck="false" placeholder="RESET…"></label>
+      <label class="field"><span>Type <b>CLEAR</b> to confirm</span><input id="resetConfirmation" name="resetConfirm" type="text" autocomplete="off" spellcheck="false" placeholder="CLEAR"></label>
       <div class="modal-actions">
         <button id="cancelReset" type="button" class="button button-secondary" autofocus>Cancel</button>
-        <button id="confirmReset" type="submit" class="button button-danger" disabled>${isAll ? "Reset everything" : "Reset this cycle"}</button>
+        <button id="confirmReset" type="submit" class="button button-danger" disabled>${isAll ? "Clear all hours" : "Clear this cycle"}</button>
       </div>
     </form>`);
   $("cancelReset").onclick = openSettings;
   $("resetConfirmation").addEventListener("input", () => {
-    $("confirmReset").disabled = $("resetConfirmation").value.trim().toUpperCase() !== "RESET";
+    $("confirmReset").disabled = $("resetConfirmation").value.trim().toUpperCase() !== "CLEAR";
   });
   $("resetForm").onsubmit = (e) => {
     e.preventDefault();
     if ($("confirmReset").disabled) return;
     commit(isAll ? ops.resetAll() : ops.resetCycle(state, { cycle }));
     closeModal();
-    showToast(isAll ? "All app data reset" : "Pay cycle reset");
+    showToast(isAll ? "All saved hours cleared" : "Pay cycle cleared");
   };
 }
 
