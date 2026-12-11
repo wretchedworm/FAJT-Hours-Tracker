@@ -359,6 +359,7 @@ function openNamePrompt() {
 function openSetup(cycle) {
   openModal("Set up this pay cycle", `
     <form id="setupForm" novalidate>
+      <p class="zone-note" style="margin-top:0;">Saved on this device first. Export or back up your hours anytime in Settings.</p>
       <label class="field"><span>Your name</span><input id="setupName" name="displayName" type="text" placeholder="e.g. Darren…" value="${(state.name || "").replace(/"/g, "&quot;")}" autocomplete="given-name" maxlength="30"></label>
       <fieldset class="fieldset-clean">
         <legend class="fieldset-legend">Regular non-working days</legend>
@@ -621,7 +622,12 @@ function openSettings() {
       <button id="saveSettings" type="submit" class="button button-primary full-width">Save settings</button>
     </form>
     ${appearanceHTML()}
+    ${dataBackupHTML()}
     ${syncSettingsHTML()}
+    <div class="settings-zone">
+      <h3 class="zone-title">Privacy and data</h3>
+      <button id="openPrivacyInfo" type="button" class="settings-row"><span class="settings-row-text"><strong>How your data is stored</strong><small>Local storage, backups, and cloud sync</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+    </div>
     <div class="settings-zone">
       <h3 class="zone-title">Testing</h3>
       <button id="loadSampleData" type="button" class="settings-row settings-row-accent"><span class="settings-row-text"><strong>Load sample test data</strong><small>Add example workdays across this cycle</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
@@ -649,8 +655,179 @@ function openSettings() {
   $("resetCycle").onclick = () => openResetConfirmation("cycle", cycle);
   $("resetAll").onclick = () => openResetConfirmation("all", cycle);
   $("loadSampleData").onclick = () => openSampleDataConfirmation(cycle);
+  $("openPrivacyInfo").onclick = openPrivacyModal;
   wireAppearance();
+  wireDataBackup(cycle);
   wireSyncSettings();
+}
+
+/* -------------------------------------------------------- export & backup */
+
+function downloadTextFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function dataBackupHTML() {
+  return `
+    <div class="settings-zone">
+      <h3 class="zone-title">Data and backup</h3>
+      <p class="zone-note">Export your hours for your own records or back up to move devices anytime.</p>
+      <button id="exportCycleCsv" type="button" class="settings-row"><span class="settings-row-text"><strong>Export this cycle (CSV)</strong><small>Spreadsheet summary for the current pay cycle</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+      <button id="exportAllCsv" type="button" class="settings-row"><span class="settings-row-text"><strong>Export all hours (CSV)</strong><small>Every saved pay cycle in one spreadsheet</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+      <button id="downloadBackup" type="button" class="settings-row"><span class="settings-row-text"><strong>Download backup (JSON)</strong><small>Full copy you can restore on any device</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+      <button id="restoreBackupBtn" type="button" class="settings-row"><span class="settings-row-text"><strong>Restore from backup</strong><small>Import hours from a saved FAJT backup file</small></span><span class="row-chevron" aria-hidden="true">›</span></button>
+    </div>`;
+}
+
+function wireDataBackup(cycle) {
+  $("exportCycleCsv").onclick = () => {
+    const result = ops.exportCSV(state, { cycle });
+    if (result.rowCount === 0) { showToast("No hours recorded in this cycle yet"); return; }
+    downloadTextFile(`fajt-hours-${cycleKey(cycle)}.csv`, result.csv, "text/csv;charset=utf-8");
+    showToast("Cycle CSV downloaded");
+  };
+  $("exportAllCsv").onclick = () => {
+    const result = ops.exportCSV(state);
+    if (result.rowCount === 0) { showToast("No hours recorded yet"); return; }
+    downloadTextFile(`fajt-hours-all-${todayISO()}.csv`, result.csv, "text/csv;charset=utf-8");
+    showToast("All hours CSV downloaded");
+  };
+  $("downloadBackup").onclick = () => {
+    const backup = ops.exportBackup(state);
+    downloadTextFile(`fajt-hours-backup-${todayISO()}.json`, JSON.stringify(backup, null, 2), "application/json;charset=utf-8");
+    showToast("Backup downloaded");
+  };
+  $("restoreBackupBtn").onclick = openRestoreModal;
+}
+
+function openRestoreModal() {
+  let parsedData = null;
+  openModal("Restore from backup", `
+    <form id="restoreForm" novalidate>
+      <label class="field">
+        <span>Backup file (JSON)</span>
+        <input id="backupFileInput" name="backupFile" type="file" accept="application/json,.json">
+      </label>
+      <div id="restorePreview" class="summary-box hidden"></div>
+      <fieldset class="fieldset-clean">
+        <legend class="fieldset-legend">How should records be restored?</legend>
+        <div class="radio-stack">
+          <label class="radio-option">
+            <input type="radio" name="restoreMode" value="merge" checked>
+            <span><strong>Merge with current data</strong><small>Keep existing days on this device and add missing dates from the backup.</small></span>
+          </label>
+          <label class="radio-option">
+            <input type="radio" name="restoreMode" value="replace">
+            <span><strong>Replace current data</strong><small>Overwrite all hours and cycle settings on this device with the backup file.</small></span>
+          </label>
+        </div>
+      </fieldset>
+      <p id="restoreError" class="error-text" role="alert"></p>
+      <div class="modal-actions">
+        <button id="cancelRestore" type="button" class="button button-secondary">Cancel</button>
+        <button id="confirmRestore" type="submit" class="button button-primary" disabled>Restore backup</button>
+      </div>
+    </form>`);
+
+  const fileInput = $("backupFileInput");
+  const previewBox = $("restorePreview");
+  const errorEl = $("restoreError");
+  const submitBtn = $("confirmRestore");
+
+  const updateSubmitTone = () => {
+    const mode = document.querySelector("input[name=restoreMode]:checked")?.value || "merge";
+    submitBtn.classList.toggle("button-danger", mode === "replace");
+    submitBtn.classList.toggle("button-primary", mode !== "replace");
+    submitBtn.textContent = mode === "replace" ? "Replace and restore" : "Restore backup";
+  };
+  document.querySelectorAll("input[name=restoreMode]").forEach((radio) =>
+    radio.addEventListener("change", updateSubmitTone)
+  );
+
+  fileInput.addEventListener("change", async () => {
+    parsedData = null;
+    errorEl.textContent = "";
+    previewBox.classList.add("hidden");
+    submitBtn.disabled = true;
+
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = ops.parseBackup(text);
+      if (parsed.error) {
+        errorEl.textContent = parsed.error;
+        return;
+      }
+      parsedData = parsed.data;
+      const s = parsed.summary;
+      const exported = s.exportedAt && !Number.isNaN(Date.parse(s.exportedAt))
+        ? formatDate(new Date(s.exportedAt), { day: "numeric", month: "short", year: "numeric" })
+        : null;
+      previewBox.innerHTML =
+        `<div class="summary-line"><span>Work entries</span><strong>${s.entryCount}</strong></div>` +
+        `<div class="summary-line"><span>Pay cycles</span><strong>${s.cycleCount}</strong></div>` +
+        (s.name ? `<div class="summary-line"><span>Name</span><strong>${s.name.replace(/</g, "&lt;")}</strong></div>` : "") +
+        (exported ? `<div class="summary-line"><span>Saved on</span><strong>${exported}</strong></div>` : "");
+      previewBox.classList.remove("hidden");
+      submitBtn.disabled = false;
+    } catch {
+      errorEl.textContent = "Could not read that file. Choose a saved FAJT JSON backup.";
+    }
+  });
+
+  $("cancelRestore").onclick = openSettings;
+  $("restoreForm").onsubmit = (e) => {
+    e.preventDefault();
+    if (!parsedData) return;
+    const mode = document.querySelector("input[name=restoreMode]:checked")?.value || "merge";
+    const result = ops.restoreBackup(state, parsedData, { mode });
+    store.update(result.state);
+    closeModal();
+    if (mode === "replace") {
+      showToast(`Backup restored (${result.added} ${result.added === 1 ? "entry" : "entries"})`);
+    } else {
+      showToast(result.added ? `Backup restored: ${result.added} ${result.added === 1 ? "entry" : "entries"} added` : "Backup restored: all dates already up to date");
+    }
+  };
+}
+
+function openPrivacyModal() {
+  const sync = globalThis.FAJTSync;
+  const syncLine = sync?.connected
+    ? "Cloud sync is currently on using legacy shared-passcode sync. Private per-user Google Sign-In on Cloudflare is planned next."
+    : "Cloud sync is off. Nothing leaves this device unless you turn sync on in Settings.";
+  openModal("How your data is stored", `
+    <div class="info-list">
+      <div class="info-item">
+        <strong>Stored on this device first</strong>
+        <p>Your work entries, pay-cycle settings, and name are saved in this browser’s local storage so the app works offline and opens instantly.</p>
+      </div>
+      <div class="info-item">
+        <strong>You own your records</strong>
+        <p>Download a CSV spreadsheet for claims or a full JSON backup anytime in Settings. Backup files never include device sync credentials.</p>
+      </div>
+      <div class="info-item">
+        <strong>Cloud sync status</strong>
+        <p>${syncLine}</p>
+      </div>
+      <div class="info-item">
+        <strong>Deleting your data</strong>
+        <p>Use Reset current pay cycle or Reset all app data in Settings to remove records from this device at any time.</p>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button id="backFromPrivacy" type="button" class="button button-primary full-width">Back to Settings</button>
+    </div>`);
+  $("backFromPrivacy").onclick = openSettings;
 }
 
 /* ------------------------------------------------------------------ sync UI */
@@ -828,10 +1005,9 @@ render();
   sync.onStatus(renderSyncPill);
   if (!sync.configured) return;
 
-  const restored = await sync.restore();
-  if (restored) {
-    maybeOpenSetup();
-  } else {
-    openPasscodePrompt();
-  }
+  await sync.restore();
+  // Local-first by default: never force a sync passcode wall on first launch.
+  // Existing synced devices restore automatically above; new devices start
+  // tracking on-device right away and can opt into sync in Settings.
+  maybeOpenSetup();
 })();

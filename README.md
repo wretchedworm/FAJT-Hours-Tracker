@@ -1,96 +1,88 @@
 # FAJT Hours Tracking
 
-A mobile-first work-hours tracker for MOE FAJT teachers, covering two monthly pay cycles: the 1st–15th and the 16th–last day.
+A mobile-first, local-first work-hours tracker for MOE FAJT teachers, covering two monthly pay cycles: the 1st–15th and the 16th–last day.
 
 ## Features
 
-- **Set your own target hours per day.** When you clock in, choose how many hours you're aiming to work and the app works out your target clock-out time right away.
-- **See exactly how much of the cycle is left.** The pay-cycle card shows what you've clocked so far against the cycle's target, how many hours remain (or how far above target you are), and the average you'd need per remaining available day to hit it — so you can plan the rest of the cycle instead of guessing.
-- **Mark regular days off.** Exclude the weekdays you never work so they don't count against your cycle target or daily average.
+- **Set your own target hours per day.** When you clock in, choose how many hours you're aiming to work and the app works out your target clock-out time right away (with Singapore noon lunch deduction built in).
+- **See exactly how much of the cycle is left.** The pay-cycle card shows what you've clocked so far against the cycle's maximum, how many hours remain (or how far above target you are), and the daily average needed across your remaining available days.
+- **Mark regular days off.** Exclude the weekdays you never work so they don't count against your daily average.
+- **Local-first with full data ownership.** Works offline out of the box with zero account required. Export any cycle (or all history) to CSV for claims, or download and restore a portable JSON backup anytime.
+- **Six Japanese colour palettes + System dark mode.** Follows your device light/dark preference by default, with six hand-tuned palettes in Settings.
 
 ## Live app
 
 https://wretchedworm.github.io/FAJT-Hours-Tracker/
 
-Open that on any device. On iPhone, tap Share → "Add to Home Screen" to install it
-like an app (it works offline once installed).
+Open that on any device. On iPhone, tap Share → **Add to Home Screen** to install it like an app (it works offline once installed).
 
-Cross-device sync is already turned on for this live app (`config.js` in this
-repo ships with a Supabase project connected) — just open the app on each device
-and set the same sync password. See below for what that means and how it works.
+The app starts **local-first**: your hours stay strictly on your device unless you choose to turn on cloud sync in Settings.
 
-## Turning on cross-device sync for your own copy
+---
 
-If you fork this project and want your own separate, private database instead
-of sharing the one already wired up above, clear the `url`/`anonKey` in
-`config.js` and point them at a Supabase project of your own. Three steps,
-about five minutes.
+## Security & Trust Roadmap
 
-### 1. Make a Supabase project
+This app began as a personal single-user tool and is being upgraded in phases so any teacher can safely trust it with their work-hours records. Here is the honest current state and what is coming next:
 
-Go to https://supabase.com and sign up (the GitHub button is fastest). Create a
-new project — any name, a region near Singapore. Wait for it to finish setting up.
+### Current security posture (transparent status)
+- **Local-only mode (default — safe to use today):** Nothing leaves your device. Your hours are stored in your browser's local storage, and you can export CSV spreadsheets or download/restore JSON backups anytime.
+- **Optional cloud sync (legacy beta — not yet recommended for general public use):** The optional **Device sync** toggle in Settings still runs on the original shared-passcode Supabase backend built for personal 1-user use. Its known limitations are:
+  - Short or common passcodes can collide or be guessed (no per-user accounts or rate limiting yet).
+  - Synced rows are stored as plaintext JSON in the project's Supabase table.
+  - There is no password reset — forgetting the passcode makes cloud records unreachable.
+  - The Supabase free tier can auto-pause after 7 idle days (mitigated by a keepalive workflow) and has no automated DB backups.
+  - **Recommendation:** Use the app **locally with JSON backups** until Phase 2 ships if you want full multi-user account isolation.
 
-### 2. Create the tables
+### Phase 1 — Trust & Data Ownership ✅ Complete
+- **Local-first by default:** Removed the forced sync-password prompt on first launch so nothing leaves your device without explicit opt-in.
+- **CSV export & portable JSON backup/restore:** Formula-injection-safe CSV exports (`Export this cycle` / `Export all hours`), portable JSON backups that strip internal sync metadata and credentials, strict schema/math validation on import, and non-destructive **Merge** by default (or explicit **Replace**).
+- **In-app privacy transparency:** Added **Settings → Privacy and data → How your data is stored** explaining local storage, backups, live sync status, and deletion in plain English.
+- **Sync & storage integrity:** Fixed overlapping sync write races with a serialized reconcile mutex, upgraded offline conflict merging to per-cycle timestamps for `cycleSettings` and `openingBalances`, and added best-effort `navigator.storage.persist()`.
 
-In the Supabase sidebar: **SQL Editor** → **New query**. Open `supabase-setup.sql`
-from this repository, paste the whole thing in, press **Run**.
+### Phase 2 — Private Multi-User Cloud Sync (Cloudflare + Google Sign-In) 🚧 Next
+- **Real user accounts via Sign in with Google:** Replace the legacy shared-passcode room model with standard OAuth 2.0 (Authorization Code + PKCE) — zero stored passwords, built-in account recovery, and zero accidental user collisions.
+- **Cloudflare Workers + D1 backend (same-origin):**
+  - `HttpOnly; Secure; SameSite=Lax` session cookies so iPhone PWAs stay silently signed in for months without third-party cookie issues.
+  - Normalized per-day and per-cycle tables with strict `WHERE user_id = ?` isolation on every endpoint.
+  - **Automatic 7-day Time Travel database backups** and **zero 7-day idle auto-pausing** (even over school holidays).
+- **Smooth migration & full deletion:** One-time import tool for existing legacy passcode users, plus a 1-click **Delete my cloud account & data** control.
 
-### 3. Paste two values into `config.js`
+### Phase 3 — Hardening & Long-Term Reliability 📋 Planned
+- **Automated security & isolation tests:** CI tests verifying cross-user isolation, session revocation, and rate-limiting on every change.
+- **Strict browser security headers:** `Content-Security-Policy`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, and `Clear-Site-Data` on sign-out.
+- **Optional zero-knowledge encryption:** Evaluate opt-in client-side `AES-GCM` encryption with a user-held recovery key for teachers who want end-to-end encrypted cloud storage.
+- **Reliability monitoring:** Privacy-respecting health checks (never logging work hours or personal data).
 
-In the Supabase sidebar: **Project Settings** → **Data API**. Copy:
-
-| Supabase calls it   | Goes into `config.js` as |
-| ------------------- | ------------------------ |
-| Project URL         | `url`                    |
-| `anon` `public` key | `anonKey`                |
-
-Save, commit, push. Wait a minute for GitHub Pages, then open the app — it will
-ask for a sync password. **Type the same password on your phone and your Mac** and both
-show the same records from then on.
-
-The `anon` key is safe to publish. It cannot read the database on its own: the
-setup script blocks direct table access and exposes only two functions, both of
-which demand your room ID. Knowing the password is the only way in.
+---
 
 ## Where your data lives
 
-Your device is always the source of truth. Records are written to `localStorage`
-first and mirrored to Supabase in the background, so the app works fully offline
-and catches up when you have signal.
+Your device is always the source of truth. Records are written to `localStorage` first so the app works fully offline and opens immediately.
 
-If two devices are edited while offline, the merge is per-day rather than
-whole-file — separate days both survive. Only if you edit *the same day* on two
-devices does one win, and it is the later edit.
+- **If Device sync is off (default):** All data stays strictly in your browser. Use **Settings → Data and backup** to export CSVs or download/restore JSON backups.
+- **If legacy Device sync is on:** Changes mirror to Supabase in the background and merge per day and per pay cycle so offline edits on separate days or cycles both survive. Only if you edit *the same day* on two devices does the later edit win.
 
-Your password never leaves your device; it is hashed into a long ID and only that
-ID is sent. This also means **there is no password reset**. Forget the password
-and the records under it are unreachable.
+## Self-hosting the legacy Supabase sync (for your own fork)
 
-## Keeping the database awake
+If you fork this project and want your own separate Supabase database while Phase 2 is in progress, replace `url` and `anonKey` in `config.js` with your own Supabase project:
 
-Supabase pauses a free project after about a week without enough database
-activity. The `Keep Supabase awake` GitHub Actions workflow runs
-`scripts/supabase-keepalive.sh` twice a day, which calls `fajt_load` a few
-times with a room ID that never exists, so it reads no one's data. The same
-workflow re-enables itself on every run, so GitHub's rule that switches off
-scheduled workflows after 60 days without commits never kicks in.
+1. Create a Supabase project in a region near Singapore.
+2. In Supabase **SQL Editor → New query**, paste and run `supabase-setup.sql`.
+3. In **Project Settings → Data API**, copy **Project URL** (`url`) and **anon public key** (`anonKey`) into `config.js`, then commit and push.
 
-If the project does get paused anyway, the workflow fails with a message
-saying so. A paused project cannot be woken by requests: restore it from the
-Supabase dashboard, then run the workflow once by hand (Actions tab →
-Keep Supabase awake → Run workflow) to check it passes.
+### Keeping the legacy Supabase free tier awake
+
+Supabase pauses a free project after a week without enough database activity. The `Keep Supabase awake` GitHub Actions workflow runs `scripts/supabase-keepalive.sh` twice a day, calling `fajt_load` with a fixed nonexistent room ID so it reads no one's data, and re-enables itself so GitHub's 60-day schedule pause does not trigger. If the project is paused anyway, restore it from the Supabase dashboard and run the workflow manually from the Actions tab.
 
 ## Open locally
 
-Double-click `index.html`, or for the installable/offline behaviour run:
+Double-click `index.html`, or for installable/offline PWA behaviour run:
 
 ```sh
 npm start
 ```
 
-Then open `http://localhost:4173`. This local server is only reachable from this
-computer — use the live URL above for your phone.
+Then open `http://localhost:4173`.
 
 ## Tests
 
@@ -98,18 +90,10 @@ computer — use the live URL above for your phone.
 npm test
 ```
 
-Covers the hours maths (`calculations.test.js`), the rules for changing
-records such as clocking in and out or resetting a cycle
-(`operations.test.js`), local saving and change stamping (`store.test.js`),
-and the sync merge behaviour (`sync.test.js` — two simulated devices against
-a fake server).
+Covers hours maths (`calculations.test.js`), pure state rules plus CSV/JSON export & backup validation (`operations.test.js`), local persistence and per-cycle change stamping (`store.test.js`), and multi-device sync merge & concurrency (`sync.test.js`).
 
 ## Deployment
 
-GitHub Pages serves the `main` branch from the repository root. Pushing to `main`
-publishes the app; allow a minute or two for the change to go live.
+GitHub Pages serves the `main` branch from the repository root. Pushing to `main` publishes the app within a minute or two.
 
-When editing `app.js`, `calculations.js`, `operations.js`, `store.js`, `sync.js`,
-`config.js`, or `styles.css`, bump the `?v=` number in `index.html` and the
-matching entries in `sw.js` (plus the `CACHE` name). Otherwise the service worker keeps serving the old cached files and
-your changes appear to do nothing.
+When editing `app.js`, `calculations.js`, `operations.js`, `store.js`, `sync.js`, `config.js`, or `styles.css`, bump the `?v=` number in `index.html`, the matching entries in `sw.js`, and the `CACHE` name in `sw.js` so installed PWAs pick up the update.

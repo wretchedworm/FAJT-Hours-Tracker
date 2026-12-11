@@ -186,3 +186,83 @@ test("offline saves keep working with no server at all", async () => {
   assert.deepEqual(dates(phone.read()), ["2026-07-20"]);
   assert.equal(phone.sync.status, "offline");
 });
+
+test("offline edits to different pay cycles' settings and opening balances both survive", async () => {
+  const server = { rows: new Map(), writes: [] };
+  const phone = makeDevice("phone", server);
+  const mac = makeDevice("mac", server);
+
+  await phone.sync.connect("pineapple");
+  await mac.sync.connect("pineapple");
+
+  phone.setOnline(false);
+  mac.setOnline(false);
+  await phone.save((s) => {
+    s.openingBalances["2026-07-01_2026-07-15"] = 90;
+    s.cycleSettings["2026-07-01_2026-07-15"] = { nonWorkingDays: [3] };
+  });
+  await new Promise((r) => setTimeout(r, 5));
+  await mac.save((s) => {
+    s.openingBalances["2026-07-16_2026-07-31"] = 180;
+    s.cycleSettings["2026-07-16_2026-07-31"] = { nonWorkingDays: [5] };
+  });
+
+  phone.setOnline(true);
+  mac.setOnline(true);
+  await phone.sync.refresh();
+  await mac.sync.refresh();
+  await phone.sync.refresh();
+
+  assert.equal(phone.read().openingBalances["2026-07-01_2026-07-15"], 90);
+  assert.equal(phone.read().openingBalances["2026-07-16_2026-07-31"], 180);
+  assert.deepEqual(mac.read().cycleSettings["2026-07-01_2026-07-15"].nonWorkingDays, [3]);
+  assert.deepEqual(mac.read().cycleSettings["2026-07-16_2026-07-31"].nonWorkingDays, [5]);
+});
+
+test("concurrent reconcile calls serialize instead of overlapping network requests", async () => {
+  let activeCalls = 0;
+  let maxConcurrent = 0;
+  const rows = new Map();
+  const storeMap = new Map();
+  const localStorage = {
+    getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
+    setItem: (k, v) => storeMap.set(k, String(v)),
+    removeItem: (k) => storeMap.delete(k),
+  };
+  const sandbox = {
+    localStorage,
+    navigator: { onLine: true },
+    document: { visibilityState: "hidden", addEventListener() {} },
+    addEventListener() {},
+    setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {},
+    TextEncoder, Date, crypto: globalThis.crypto, console,
+    FAJT_CONFIG: { url: "https://example.test", anonKey: "key" },
+    fetch: async (url, options) => {
+      activeCalls++;
+      maxConcurrent = Math.max(maxConcurrent, activeCalls);
+      await new Promise((r) => setTimeout(r, 15));
+      const body = JSON.parse(options.body);
+      try {
+        if (url.endsWith("/fajt_load")) {
+          return { ok: true, status: 200, text: async () => JSON.stringify(rows.get(body.room_id) ?? null) };
+        }
+        rows.set(body.room_id, body.payload);
+        return { ok: true, status: 200, text: async () => "" };
+      } finally {
+        activeCalls--;
+      }
+    },
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  SOURCES.forEach((src) => vm.runInContext(src, sandbox));
+
+  await sandbox.FAJTSync.connect("pineapple");
+  await Promise.all([
+    sandbox.FAJTSync.refresh(),
+    sandbox.FAJTSync.refresh(),
+    sandbox.FAJTSync.refresh(),
+  ]);
+  assert.equal(maxConcurrent, 1);
+});
+
