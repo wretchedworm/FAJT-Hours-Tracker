@@ -6,6 +6,7 @@ const {
   emptyState, withDefaults, cycleKey, durationFromFields,
   clockIn, clockOut, addEntry, editEntry, editOpenEntry, deleteEntry,
   setName, saveCycleSettings, resetCycle, resetAll, loadSampleData,
+  exportCSV, exportBackup, parseBackup, restoreBackup,
 } = globalThis.FAJTOperations;
 const { cycleFor } = globalThis.FAJTCalculations;
 
@@ -177,3 +178,75 @@ test("operations accept minutes as numbers as well as typed text", () => {
   assert.equal(clockIn(emptyState(), { date: THU, clockIn: 435, targetMinutes: 390 }).entry.targetOut, 855);
   assert.equal(addEntry(emptyState(), { date: "2026-09-16", clockIn: 480, clockOut: 1020, today: new Date(2026, 8, 17) }).entry.netMinutes, 510);
 });
+
+test("exportCSV outputs cycle entries, opening balance, and decimal hours", () => {
+  const today = new Date(2026, 8, 20);
+  let state = saveCycleSettings(emptyState(), { cycle: CYCLE, name: "Alex", nonWorkingDays: [3], openingHours: 1, openingMinutes: 30 }).state;
+  state = addEntry(state, { date: "2026-09-16", clockIn: "0800", clockOut: "1700", today }).state; // 510m (8.50h)
+  state = addEntry(state, { date: "2026-09-10", clockIn: "0800", clockOut: "1200", today }).state; // prior cycle: 240m
+
+  const cycleExport = exportCSV(state, { cycle: CYCLE });
+  assert.equal(cycleExport.rowCount, 2); // opening balance + 1 entry
+  assert.equal(cycleExport.totalMinutes, 600); // 90 + 510
+  assert.match(cycleExport.csv, /Opening balance/);
+  assert.match(cycleExport.csv, /2026-09-16,Wednesday,08:00,17:00,9h 00m,0h 30m,8h 30m,8\.50/);
+  assert.doesNotMatch(cycleExport.csv, /2026-09-10/);
+  assert.match(cycleExport.csv, /Total,,,,,,,10h 00m,10\.00,/);
+
+  const allExport = exportCSV(state);
+  assert.equal(allExport.rowCount, 3);
+  assert.equal(allExport.totalMinutes, 840);
+  assert.match(allExport.csv, /2026-09-10/);
+});
+
+test("exportBackup strips internal sync stamps and round-trips through parseBackup", () => {
+  const today = new Date(2026, 8, 20);
+  let state = saveCycleSettings(emptyState(), { cycle: CYCLE, name: "Alex", nonWorkingDays: [3], openingHours: 2, openingMinutes: 0 }).state;
+  state = addEntry(state, { date: "2026-09-16", clockIn: "0800", clockOut: "1700", today }).state;
+  state.entryStamps = { "2026-09-16": 999 };
+  state.deletedEntries = { "2026-09-15": 888 };
+
+  const backup = exportBackup(state, { now: new Date("2026-09-20T08:00:00Z") });
+  assert.equal(backup.app, "fajt-hours");
+  assert.equal(backup.backupVersion, 1);
+  assert.equal(backup.data.entryStamps, undefined);
+  assert.equal(backup.data.deletedEntries, undefined);
+
+  const parsed = parseBackup(JSON.stringify(backup));
+  assert.equal(parsed.error, undefined);
+  assert.equal(parsed.summary.entryCount, 1);
+  assert.equal(parsed.summary.cycleCount, 1);
+  assert.equal(parsed.summary.name, "Alex");
+  assert.equal(parsed.data.entries[0].netMinutes, 510);
+  assert.equal(parsed.data.openingBalances[KEY], 120);
+});
+
+test("parseBackup rejects invalid JSON, foreign apps, and bad entry times", () => {
+  assert.match(parseBackup("{broken").error, /not valid JSON/);
+  assert.match(parseBackup(JSON.stringify({ app: "other-app", data: { entries: [] } })).error, /different app/);
+  assert.match(parseBackup(JSON.stringify({ app: "fajt-hours", data: {} })).error, /missing work entries/);
+  assert.match(parseBackup(JSON.stringify({
+    app: "fajt-hours",
+    data: { entries: [{ date: "2026-09-16", clockIn: 600, clockOut: 500 }] },
+  })).error, /invalid times/);
+});
+
+test("restoreBackup supports both merge (non-destructive) and replace modes", () => {
+  const today = new Date(2026, 8, 20);
+  const current = addEntry(emptyState(), { date: "2026-09-16", clockIn: "0800", clockOut: "1700", today }).state;
+  let fromFile = addEntry(emptyState(), { date: "2026-09-16", clockIn: "0900", clockOut: "1600", today }).state;
+  fromFile = addEntry(fromFile, { date: "2026-09-17", clockIn: "0830", clockOut: "1730", today }).state;
+  fromFile.name = "Alex";
+
+  const merged = restoreBackup(current, fromFile, { mode: "merge" });
+  assert.equal(merged.added, 1);
+  assert.equal(merged.kept, 1);
+  assert.deepEqual(merged.state.entries.map((e) => e.date), ["2026-09-16", "2026-09-17"]);
+  assert.equal(merged.state.entries[0].clockIn, 480, "existing local date is preserved on merge");
+  assert.equal(merged.state.name, "Alex");
+
+  const replaced = restoreBackup(current, fromFile, { mode: "replace" });
+  assert.equal(replaced.added, 2);
+  assert.equal(replaced.state.entries[0].clockIn, 540, "replace uses backup values");
+});
+

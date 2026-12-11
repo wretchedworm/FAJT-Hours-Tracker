@@ -7,7 +7,10 @@
  * only draws the screen and hands these the values from the form fields.
  */
 (() => {
-  const { localISO, parseISO, parseTime, workMinutes, targetClockOut, entryInCycle } = globalThis.FAJTCalculations;
+  const {
+    localISO, parseISO, parseTime, workMinutes, targetClockOut,
+    entryInCycle, durationText, timeText, cycleFor,
+  } = globalThis.FAJTCalculations;
 
   const ERR = {
     clockIn: "Enter a valid clock-in time.",
@@ -177,9 +180,244 @@
     return { state: { ...state, entries: [...state.entries, ...fresh] }, added: fresh.length };
   }
 
+  /* --------------------------------------------------- export & backup */
+
+  const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const CYCLE_KEY_RE = /^\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}$/;
+  const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+  function csvCell(value) {
+    let text = String(value ?? "");
+    // Guard against spreadsheet formula injection (=, +, -, @, tab, CR)
+    if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    if (/[",\r\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+    return text;
+  }
+
+  function formatCycleRange(key) {
+    const [start, end] = key.split("_");
+    return `${start} to ${end}`;
+  }
+
+  function exportCSV(state, { cycle = null } = {}) {
+    const clean = withDefaults(state);
+    const rows = [[
+      "Pay cycle", "Date", "Day", "Clock in", "Clock out",
+      "Elapsed", "Lunch", "Net worked", "Net hours", "Notes",
+    ]];
+    let totalMinutes = 0;
+
+    const balanceKeys = cycle
+      ? [cycleKey(cycle)]
+      : Object.keys(clean.openingBalances || {}).sort();
+
+    for (const key of balanceKeys) {
+      const balance = Number(clean.openingBalances?.[key] || 0);
+      if (balance > 0) {
+        totalMinutes += balance;
+        rows.push([
+          formatCycleRange(key), "", "", "", "", "", "",
+          durationText(balance), (balance / 60).toFixed(2), "Opening balance",
+        ]);
+      }
+    }
+
+    const entries = (clean.entries || [])
+      .filter((entry) => (!cycle || entryInCycle(entry, cycle)))
+      .toSorted((a, b) => String(a.date).localeCompare(String(b.date)));
+
+    for (const entry of entries) {
+      const date = parseISO(entry.date);
+      const key = cycleKey(cycleFor(date));
+      const closed = entry.clockOut != null;
+      const net = closed ? Number(entry.netMinutes || 0) : 0;
+      if (closed) totalMinutes += net;
+      const notes = [];
+      if (!closed) notes.push("In progress");
+      if (entry.isTest) notes.push("Test");
+      rows.push([
+        formatCycleRange(key),
+        entry.date,
+        WEEKDAYS[date.getDay()] || "",
+        timeText(entry.clockIn),
+        closed ? timeText(entry.clockOut) : "",
+        closed ? durationText(entry.elapsedMinutes || 0) : "",
+        closed ? (entry.lunchMinutes ? durationText(entry.lunchMinutes) : "0h 00m") : "",
+        closed ? durationText(net) : "",
+        closed ? (net / 60).toFixed(2) : "",
+        notes.join("; "),
+      ]);
+    }
+
+    const dataRowCount = rows.length - 1;
+    rows.push([
+      "Total", "", "", "", "", "", "",
+      durationText(totalMinutes), (totalMinutes / 60).toFixed(2), "",
+    ]);
+
+    return {
+      csv: rows.map((r) => r.map(csvCell).join(",")).join("\r\n"),
+      rowCount: dataRowCount,
+      totalMinutes,
+    };
+  }
+
+  function exportBackup(state, { now } = {}) {
+    const clean = withDefaults(state);
+    return {
+      app: "fajt-hours",
+      backupVersion: 1,
+      exportedAt: stamp(now),
+      data: {
+        version: Number(clean.version || 1),
+        name: String(clean.name || "").trim(),
+        entries: (clean.entries || []).map((entry) => ({ ...entry })),
+        openingBalances: { ...(clean.openingBalances || {}) },
+        cycleSettings: Object.fromEntries(
+          Object.entries(clean.cycleSettings || {}).map(([k, v]) => [
+            k,
+            { nonWorkingDays: [...(v?.nonWorkingDays || [])], ...(v?.createdAt ? { createdAt: v.createdAt } : {}) },
+          ])
+        ),
+      },
+    };
+  }
+
+  function parseBackup(rawText) {
+    let parsed;
+    try {
+      parsed = typeof rawText === "string" ? JSON.parse(rawText) : rawText;
+    } catch {
+      return fail("This file is not valid JSON. Choose a FAJT backup file.");
+    }
+    if (!parsed || typeof parsed !== "object") {
+      return fail("This file does not contain a FAJT backup.");
+    }
+    if (parsed.app && parsed.app !== "fajt-hours") {
+      return fail("This backup belongs to a different app.");
+    }
+    const source = parsed.data && typeof parsed.data === "object" ? parsed.data : parsed;
+    if (!Array.isArray(source.entries)) {
+      return fail("Backup file is missing work entries. Choose a valid FAJT backup file.");
+    }
+
+    const seenDates = new Set();
+    const entries = [];
+    for (const raw of source.entries) {
+      if (!raw || typeof raw !== "object" || typeof raw.date !== "string" || !ISO_DATE_RE.test(raw.date)) {
+        return fail("Backup contains an invalid date entry.");
+      }
+      if (seenDates.has(raw.date)) continue;
+      seenDates.add(raw.date);
+
+      const start = toMinutes(raw.clockIn);
+      if (start === null) return fail(`Backup entry for ${raw.date} has an invalid clock-in time.`);
+
+      if (raw.clockOut != null) {
+        const fields = closedFields({ clockIn: start, clockOut: raw.clockOut });
+        if (fields.error) return fail(`Backup entry for ${raw.date} has invalid times.`);
+        entries.push({
+          id: typeof raw.id === "string" && raw.id ? raw.id : crypto.randomUUID(),
+          date: raw.date,
+          ...fields,
+          ...(raw.isTest ? { isTest: true } : {}),
+          ...(typeof raw.createdAt === "string" ? { createdAt: raw.createdAt } : {}),
+          ...(typeof raw.confirmedAt === "string" ? { confirmedAt: raw.confirmedAt } : {}),
+          ...(typeof raw.updatedAt === "string" ? { updatedAt: raw.updatedAt } : {}),
+        });
+      } else {
+        const targetMinutes = Number(raw.targetMinutes || 390);
+        const fields = openFields({ clockIn: start, targetMinutes });
+        if (fields.error) return fail(`Backup entry for ${raw.date} has an invalid target duration.`);
+        entries.push({
+          id: typeof raw.id === "string" && raw.id ? raw.id : crypto.randomUUID(),
+          date: raw.date,
+          ...fields,
+          ...(typeof raw.createdAt === "string" ? { createdAt: raw.createdAt } : {}),
+        });
+      }
+    }
+
+    const openingBalances = {};
+    if (source.openingBalances && typeof source.openingBalances === "object") {
+      for (const [k, v] of Object.entries(source.openingBalances)) {
+        const mins = Number(v);
+        if (CYCLE_KEY_RE.test(k) && Number.isFinite(mins) && mins >= 0) {
+          openingBalances[k] = Math.round(mins);
+        }
+      }
+    }
+
+    const cycleSettings = {};
+    if (source.cycleSettings && typeof source.cycleSettings === "object") {
+      for (const [k, v] of Object.entries(source.cycleSettings)) {
+        if (!CYCLE_KEY_RE.test(k) || !v || typeof v !== "object") continue;
+        const days = Array.isArray(v.nonWorkingDays)
+          ? [...new Set(v.nonWorkingDays.map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 5))].sort()
+          : [];
+        cycleSettings[k] = {
+          nonWorkingDays: days,
+          ...(typeof v.createdAt === "string" ? { createdAt: v.createdAt } : {}),
+        };
+      }
+    }
+
+    const name = typeof source.name === "string" ? source.name.trim().slice(0, 30) : "";
+    const data = {
+      version: Number(source.version || 1),
+      name,
+      entries: entries.sort((a, b) => a.date.localeCompare(b.date)),
+      openingBalances,
+      cycleSettings,
+    };
+
+    const cycles = new Set([
+      ...Object.keys(openingBalances),
+      ...Object.keys(cycleSettings),
+      ...entries.map((e) => cycleKey(cycleFor(parseISO(e.date)))),
+    ]);
+
+    return {
+      data,
+      summary: {
+        entryCount: entries.length,
+        cycleCount: cycles.size,
+        name,
+        exportedAt: typeof parsed.exportedAt === "string" ? parsed.exportedAt : null,
+      },
+    };
+  }
+
+  function restoreBackup(currentState, backupData, { mode = "merge" } = {}) {
+    const cleanBackup = withDefaults(backupData);
+    if (mode === "replace") {
+      return {
+        state: cleanBackup,
+        added: cleanBackup.entries.length,
+        kept: 0,
+      };
+    }
+
+    const current = withDefaults(currentState);
+    const existingDates = new Set(current.entries.map((e) => e.date));
+    const addedEntries = cleanBackup.entries.filter((e) => !existingDates.has(e.date));
+    const entries = [...current.entries, ...addedEntries].sort((a, b) => a.date.localeCompare(b.date));
+
+    const openingBalances = { ...cleanBackup.openingBalances, ...current.openingBalances };
+    const cycleSettings = { ...cleanBackup.cycleSettings, ...current.cycleSettings };
+    const name = current.name || cleanBackup.name || "";
+
+    return {
+      state: { ...current, name, entries, openingBalances, cycleSettings },
+      added: addedEntries.length,
+      kept: current.entries.length,
+    };
+  }
+
   globalThis.FAJTOperations = {
     emptyState, withDefaults, cycleKey, durationFromFields,
     clockIn, clockOut, addEntry, editEntry, editOpenEntry, deleteEntry,
     setName, saveCycleSettings, resetCycle, resetAll, loadSampleData,
+    exportCSV, exportBackup, parseBackup, restoreBackup,
   };
 })();

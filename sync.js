@@ -12,9 +12,10 @@
  * allows. If you are offline the app works exactly as it does now, and syncs
  * when you come back. Merged results go back to the store via replace().
  *
- * Conflicts: merged per-record, not last-writer-wins on the whole blob. Two
- * devices editing different days while offline both keep their edits. Two
- * devices editing the SAME day — the later edit wins.
+ * Conflicts: merged per-day and per-pay-cycle, not last-writer-wins on the
+ * whole blob. Two devices editing different days or different pay cycles while
+ * offline both keep their edits. Reconciles are serialized so concurrent
+ * triggers never race each other.
  */
 (() => {
   const META_KEY = "fajt-sync-meta-v1";
@@ -28,6 +29,9 @@
   let statusDetail = "";
   let pollTimer = null;
   let pushTimer = null;
+  let activeReconcile = null;
+  let queuedReconcile = false;
+  let queuedSilent = true;
   let listeners = [];
 
   /* ---------------------------------------------------------------- utils */
@@ -68,6 +72,52 @@
     (entries || []).forEach((entry) => { if (entry?.date) map[entry.date] = entry; });
     return map;
   };
+
+  function mergeKeyedMap(localMap, remoteMap, localStamps, remoteStamps, localDeleted, remoteDeleted, localFallbackTs, remoteFallbackTs) {
+    const lMap = localMap || {};
+    const rMap = remoteMap || {};
+    const lStamps = localStamps || {};
+    const rStamps = remoteStamps || {};
+    const lDel = localDeleted || {};
+    const rDel = remoteDeleted || {};
+
+    const keys = new Set([
+      ...Object.keys(lMap), ...Object.keys(rMap),
+      ...Object.keys(lDel), ...Object.keys(rDel),
+    ]);
+
+    const merged = {};
+    const stamps = {};
+    const deleted = {};
+
+    for (const key of keys) {
+      const hasLocal = key in lMap;
+      const hasRemote = key in rMap;
+      const candidates = [
+        { ts: lStamps[key] || (hasLocal ? localFallbackTs : 0), kind: "keep", value: lMap[key], present: hasLocal },
+        { ts: rStamps[key] || (hasRemote ? remoteFallbackTs : 0), kind: "keep", value: rMap[key], present: hasRemote },
+        { ts: lDel[key] || 0, kind: "delete", present: Boolean(lDel[key]) },
+        { ts: rDel[key] || 0, kind: "delete", present: Boolean(rDel[key]) },
+      ].filter((c) => c.ts > 0 && c.present);
+
+      if (!candidates.length) {
+        if (hasLocal) { merged[key] = lMap[key]; stamps[key] = 0; }
+        else if (hasRemote) { merged[key] = rMap[key]; stamps[key] = 0; }
+        continue;
+      }
+
+      const winner = candidates.reduce((a, b) => (b.ts > a.ts ? b : a));
+      if (winner.kind === "delete") {
+        deleted[key] = winner.ts;
+      } else {
+        merged[key] = winner.value;
+        stamps[key] = winner.ts;
+      }
+    }
+
+    return { merged, stamps, deleted };
+  }
+
   function mergeStates(local, remote) {
     if (!remote || typeof remote !== "object") return local;
     if (!local || typeof local !== "object") return remote;
@@ -114,7 +164,23 @@
 
     const localSettingsTs = local.settingsUpdatedAt || 0;
     const remoteSettingsTs = remote.settingsUpdatedAt || 0;
-    const settingsSource = remoteSettingsTs > localSettingsTs ? remote : local;
+
+    const mergedCycles = mergeKeyedMap(
+      local.cycleSettings, remote.cycleSettings,
+      local.cycleSettingsStamps, remote.cycleSettingsStamps,
+      local.deletedCycleSettings, remote.deletedCycleSettings,
+      localSettingsTs, remoteSettingsTs
+    );
+    const mergedBalances = mergeKeyedMap(
+      local.openingBalances, remote.openingBalances,
+      local.openingBalanceStamps, remote.openingBalanceStamps,
+      local.deletedOpeningBalances, remote.deletedOpeningBalances,
+      localSettingsTs, remoteSettingsTs
+    );
+
+    const localNameTs = local.nameUpdatedAt || localSettingsTs;
+    const remoteNameTs = remote.nameUpdatedAt || remoteSettingsTs;
+    const primaryName = remoteNameTs > localNameTs ? remote.name : local.name;
 
     return {
       ...local,
@@ -122,11 +188,16 @@
       entries,
       entryStamps,
       deletedEntries,
-      openingBalances: settingsSource.openingBalances || {},
-      cycleSettings: settingsSource.cycleSettings || {},
-      // Name travels with settings; fall back to whichever side has a non-empty
-      // one so it can't be lost when the other device never set it.
-      name: settingsSource.name || local.name || remote.name || "",
+      openingBalances: mergedBalances.merged,
+      openingBalanceStamps: mergedBalances.stamps,
+      deletedOpeningBalances: mergedBalances.deleted,
+      cycleSettings: mergedCycles.merged,
+      cycleSettingsStamps: mergedCycles.stamps,
+      deletedCycleSettings: mergedCycles.deleted,
+      // Fall back to whichever side has a non-empty name so a fresh device
+      // never blanks out an existing name.
+      name: primaryName || local.name || remote.name || "",
+      nameUpdatedAt: Math.max(localNameTs, remoteNameTs),
       settingsUpdatedAt: Math.max(localSettingsTs, remoteSettingsTs),
     };
   }
@@ -168,8 +239,7 @@
 
   const store = () => globalThis.FAJTStore;
 
-  /** Pull remote, merge, save locally, push back if we had anything new. */
-  async function reconcile({ silent = false } = {}) {
+  async function runReconcileOnce({ silent = false } = {}) {
     if (!roomId || !configured) return;
     if (!navigator.onLine) { setStatus("offline"); return; }
     if (!silent) setStatus("syncing");
@@ -186,6 +256,37 @@
     } catch (error) {
       setStatus("error", error.message);
     }
+  }
+
+  /**
+   * Pull remote, merge, save locally, push back if we had anything new.
+   * Serialized so overlapping triggers never race each other.
+   */
+  function reconcile({ silent = false } = {}) {
+    if (!roomId || !configured) return Promise.resolve();
+    if (activeReconcile) {
+      queuedReconcile = true;
+      queuedSilent = queuedSilent && silent;
+      return activeReconcile;
+    }
+
+    activeReconcile = (async () => {
+      try {
+        await runReconcileOnce({ silent });
+        while (queuedReconcile && roomId && configured) {
+          const nextSilent = queuedSilent;
+          queuedReconcile = false;
+          queuedSilent = true;
+          await runReconcileOnce({ silent: nextSilent });
+        }
+      } finally {
+        activeReconcile = null;
+        queuedReconcile = false;
+        queuedSilent = true;
+      }
+    })();
+
+    return activeReconcile;
   }
 
   /** Called by the store after every local save. Debounced push. */
@@ -243,6 +344,7 @@
       roomId = null;
       localStorage.removeItem(META_KEY);
       clearInterval(pollTimer);
+      clearTimeout(pushTimer);
       setStatus("local");
     },
 

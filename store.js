@@ -33,9 +33,31 @@
   const settingsFingerprint = (state) =>
     JSON.stringify([state?.openingBalances || {}, state?.cycleSettings || {}, state?.name || ""]);
 
+  function stampKeyedMap(currentMap, previousMap, existingStamps, existingDeleted, now) {
+    const stamps = { ...(existingStamps || {}) };
+    const deleted = { ...(existingDeleted || {}) };
+    const curr = currentMap || {};
+    const prev = previousMap || {};
+
+    for (const key of Object.keys(curr)) {
+      const changed = !(key in prev) || JSON.stringify(prev[key]) !== JSON.stringify(curr[key]);
+      if (changed || !stamps[key]) {
+        stamps[key] = now;
+        delete deleted[key];
+      }
+    }
+    for (const key of Object.keys(prev)) {
+      if (!(key in curr)) {
+        deleted[key] = now;
+        delete stamps[key];
+      }
+    }
+    return { stamps, deleted };
+  }
+
   /**
    * Compare the state about to be saved against the last snapshot and record
-   * WHEN each day changed, so two devices can be merged day by day later.
+   * WHEN each day and pay cycle changed, so two devices can merge cleanly later.
    */
   function stampChanges(state) {
     const prev = readJSON(SNAPSHOT_KEY, null);
@@ -59,9 +81,38 @@
         delete entryStamps[date];
       }
     }
+
+    const cycleStampResult = stampKeyedMap(
+      state.cycleSettings,
+      prev?.cycleSettings,
+      state.cycleSettingsStamps,
+      state.deletedCycleSettings,
+      now
+    );
+    const balanceStampResult = stampKeyedMap(
+      state.openingBalances,
+      prev?.openingBalances,
+      state.openingBalanceStamps,
+      state.deletedOpeningBalances,
+      now
+    );
+
+    const nameChanged = !prev || (prev.name || "") !== (state.name || "");
+    const nameUpdatedAt = nameChanged ? now : (state.nameUpdatedAt || state.settingsUpdatedAt || now);
     const settingsChanged = !prev || settingsFingerprint(prev) !== settingsFingerprint(state);
     const settingsUpdatedAt = settingsChanged ? now : (state.settingsUpdatedAt || now);
-    return { ...state, entryStamps, deletedEntries, settingsUpdatedAt };
+
+    return {
+      ...state,
+      entryStamps,
+      deletedEntries,
+      cycleSettingsStamps: cycleStampResult.stamps,
+      deletedCycleSettings: cycleStampResult.deleted,
+      openingBalanceStamps: balanceStampResult.stamps,
+      deletedOpeningBalances: balanceStampResult.deleted,
+      nameUpdatedAt,
+      settingsUpdatedAt,
+    };
   }
 
   /* --------------------------------------------------------------- store */
@@ -70,6 +121,10 @@
   const listeners = [];
   const notify = () => listeners.forEach((fn) => { try { fn(state); } catch { /* ignore */ } });
 
+  function requestPersistence() {
+    try { globalThis.navigator?.storage?.persist?.().catch?.(() => {}); } catch { /* ignore */ }
+  }
+
   globalThis.FAJTStore = {
     get() { return state; },
 
@@ -77,6 +132,7 @@
       state = stampChanges(withDefaults(next));
       writeJSON(LOCAL_KEY, state);
       writeJSON(SNAPSHOT_KEY, state);
+      requestPersistence();
       globalThis.FAJTSync?.notifyLocalChange();
       notify();
     },

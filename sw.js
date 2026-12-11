@@ -1,5 +1,5 @@
-const CACHE = "fajt-hours-v19";
-const ASSETS = ["./", "./index.html", "./styles.css?v=7", "./app.js?v=25", "./calculations.js?v=20", "./operations.js?v=1", "./store.js?v=1", "./sync.js?v=20", "./config.js?v=19", "./manifest.webmanifest"];
+const CACHE = "fajt-hours-v20";
+const ASSETS = ["./", "./index.html", "./styles.css?v=8", "./app.js?v=26", "./calculations.js?v=20", "./operations.js?v=2", "./store.js?v=2", "./sync.js?v=21", "./config.js?v=19", "./manifest.webmanifest"];
 self.addEventListener("install", event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS))));
 self.addEventListener("activate", event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key))))));
 self.addEventListener("fetch", event => {
