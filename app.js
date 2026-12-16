@@ -343,7 +343,7 @@ function openNamePrompt() {
   openModal("What should we call you?",
     `<form id="nameForm" novalidate>
        <div class="summary-box"><p class="muted" style="margin:0;">Your name personalises the greeting. It syncs to your other devices and stays private to your password.</p></div>
-       <label class="field"><span>Your name</span><input id="nameInput" name="displayName" type="text" placeholder="e.g. Darren…" value="${(state.name || "").replace(/"/g, "&quot;")}" autocomplete="given-name" maxlength="30"></label>
+       <label class="field"><span>Your name</span><input id="nameInput" name="displayName" type="text" placeholder="e.g. Darren…" value="${escapeHtml(state.name)}" autocomplete="given-name" maxlength="30"></label>
        <button id="saveName" type="submit" class="button button-primary full-width">Save name</button>
      </form>`);
   const input = $("nameInput");
@@ -360,7 +360,7 @@ function openSetup(cycle) {
   openModal("Set up this pay cycle", `
     <form id="setupForm" novalidate>
       <p class="zone-note" style="margin-top:0;">Saved on this device first. Export or back up your hours anytime in Settings.</p>
-      <label class="field"><span>Your name</span><input id="setupName" name="displayName" type="text" placeholder="e.g. Darren…" value="${(state.name || "").replace(/"/g, "&quot;")}" autocomplete="given-name" maxlength="30"></label>
+      <label class="field"><span>Your name</span><input id="setupName" name="displayName" type="text" placeholder="e.g. Darren…" value="${escapeHtml(state.name)}" autocomplete="given-name" maxlength="30"></label>
       <fieldset class="fieldset-clean">
         <legend class="fieldset-legend">Regular non-working days</legend>
         <div class="check-grid">${[1, 2, 3, 4, 5].map((d) => `<label class="check-option"><input type="checkbox" name="offDay" value="${d}">${dayNames[d]}</label>`).join("")}</div>
@@ -622,7 +622,7 @@ function openSettings() {
     <div class="settings-zone">
       <h3 class="zone-title">Pay cycle and name</h3>
       <form id="settingsForm" novalidate>
-        <label class="field"><span>Your name</span><input id="settingsName" name="displayName" type="text" placeholder="e.g. Darren…" value="${(state.name || "").replace(/"/g, "&quot;")}" autocomplete="given-name" maxlength="30"></label>
+        <label class="field"><span>Your name</span><input id="settingsName" name="displayName" type="text" placeholder="e.g. Darren…" value="${escapeHtml(state.name)}" autocomplete="given-name" maxlength="30"></label>
         <fieldset class="fieldset-clean">
           <legend class="fieldset-legend">Regular non-working days</legend>
           <div class="check-grid">${[1, 2, 3, 4, 5].map((d) => `<label class="check-option"><input type="checkbox" name="settingsOff" value="${d}" ${settings.nonWorkingDays.includes(d) ? "checked" : ""}>${dayNames[d]}</label>`).join("")}</div>
@@ -793,7 +793,7 @@ function openRestoreModal() {
       previewBox.innerHTML =
         `<div class="summary-line"><span>Work entries</span><strong>${s.entryCount}</strong></div>` +
         `<div class="summary-line"><span>Pay cycles</span><strong>${s.cycleCount}</strong></div>` +
-        (s.name ? `<div class="summary-line"><span>Name</span><strong>${s.name.replace(/</g, "&lt;")}</strong></div>` : "") +
+        (s.name ? `<div class="summary-line"><span>Name</span><strong>${escapeHtml(s.name)}</strong></div>` : "") +
         (exported ? `<div class="summary-line"><span>Saved on</span><strong>${exported}</strong></div>` : "");
       previewBox.classList.remove("hidden");
       submitBtn.disabled = false;
